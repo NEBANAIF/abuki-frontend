@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../../components/Modal.jsx';
 import { searchProducts } from '../../api/products.js';
+import BankSelect from '../../components/BankSelect.jsx';
 import { formatMoney } from '../../utils/format.js';
 
 const decimal = (text) => {
@@ -13,8 +14,8 @@ const digits = (text) => text.replace(/\D/g, '');
 /**
  * BUY & SELL: the customer wants something the shop does not hold (or has run out of), so it is bought next door and sold on.
  * The item need not be registered - just type its name. A registered product can be picked too (for one that is out of
- * stock). What was paid to the other shop, and what is still owed to them, is recorded with the sale: whatever is not
- * paid yet appears under My Credits & Loans.
+ * stock). The purchase is settled one of two ways: Pay money (the other shop is paid now) or Credit / Loan (what is owed
+ * to them is recorded under My Credits & Loans, where it can later be paid or settled with products).
  */
 export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
   const [name, setName] = useState('');
@@ -24,12 +25,14 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
   const [bought, setBought] = useState('');          // registered product only: units bought next door
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
-  const [paid, setPaid] = useState('');
+  const [settle, setSettle] = useState('PAY');     // 'PAY' = pay the other shop now, 'CREDIT' = owe it (My Credits & Loans)
   const [seller, setSeller] = useState('');
+  const [payMethod, setPayMethod] = useState('CASH');   // how the other shop is paid now (Pay Money)
+  const [bankId, setBankId] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (open) { setName(''); setPicked(null); setSuggestions([]); setQuantity('1'); setBought(''); setPrice(''); setCost(''); setPaid(''); setSeller(''); setError(''); }
+    if (open) { setName(''); setPicked(null); setSuggestions([]); setQuantity('1'); setBought(''); setPrice(''); setCost(''); setSettle('PAY'); setSeller(''); setPayMethod('CASH'); setBankId(''); setError(''); }
   }, [open]);
 
   useEffect(() => {
@@ -46,7 +49,7 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
   const qty = Number.parseInt(quantity, 10) || 0;
   const boughtQty = picked ? (Number.parseInt(bought, 10) || qty) : qty;
   const costTotal = (Number(cost) || 0) * boughtQty;
-  const paidNow = paid === '' ? costTotal : Number(paid) || 0;
+  const paidNow = settle === 'PAY' ? costTotal : 0;
   const owed = Math.max(costTotal - paidNow, 0);
   const sellTotal = (Number(price) || 0) * qty;
 
@@ -58,7 +61,8 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
     if (price === '' || !(Number(price) > 0)) { setError('Enter the selling price.'); return; }
     if (cost === '') { setError('Enter what you paid for each unit.'); return; }
     if (boughtQty < 1 || boughtQty > qty) { setError('The quantity bought next door must be between 1 and the quantity sold.'); return; }
-    if (paid !== '' && paidNow > costTotal) { setError(`The amount paid cannot be more than ${formatMoney(costTotal)}.`); return; }
+    if (settle === 'CREDIT' && !seller.trim()) { setError('Enter the shop you owe, so the credit can be found under My Credits & Loans.'); return; }
+    if (settle === 'PAY' && payMethod === 'BANK' && !bankId) { setError('Choose the bank you paid from.'); return; }
     onAdd({
       productId: picked ? picked.id : null,
       name: itemName,
@@ -70,7 +74,9 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
         quantity: picked ? boughtQty : undefined,
         unitCost: Number(cost),
         sellerName: seller.trim() || undefined,
-        amountPaid: paid === '' ? undefined : Number(paid),
+        amountPaid: settle === 'PAY' ? undefined : 0,
+        paymentMethod: settle === 'PAY' ? payMethod : undefined,   // registered on the Payments page as money paid out
+        bankId: settle === 'PAY' && payMethod === 'BANK' ? bankId : undefined,
       },
     });
   };
@@ -129,17 +135,30 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
                 <input className="input" inputMode="numeric" value={bought} onChange={(e) => setBought(digits(e.target.value))} />
               </label>
             ) : <div />}
-            <label className="block">
-              <span className="period-mini">Paid so far</span>
-              <input className="input" inputMode="decimal" value={paid} placeholder={costTotal > 0 ? formatMoney(costTotal) : 'Full'} onChange={(e) => setPaid(decimal(e.target.value))} />
-            </label>
-            <label className="block">
-              <span className="period-mini">Shop name (optional)</span>
+            <label className="col-span-2 block">
+              <span className="period-mini">{settle === 'CREDIT' ? 'Shop you owe' : 'Shop name (optional)'}</span>
               <input className="input" value={seller} onChange={(e) => setSeller(e.target.value)} placeholder="Who sold it" autoComplete="off" />
             </label>
           </div>
-          <p className="mt-2 text-xs text-ink-400">Leave “Paid so far” empty if you paid in full. Type 0 if you will pay later.</p>
-          {owed > 0 && <p className="mt-1 text-sm font-semibold text-amber-700">You owe them {formatMoney(owed)} (saved under My Credits &amp; Loans)</p>}
+          <p className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-ink-400">How is it settled?</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setSettle('PAY')} className={`btn btn-sm ${settle === 'PAY' ? 'btn-primary' : 'btn-secondary'}`}>Pay Money</button>
+            <button type="button" onClick={() => setSettle('CREDIT')} className={`btn btn-sm ${settle === 'CREDIT' ? 'btn-primary' : 'btn-secondary'}`}>Credit / Loan</button>
+          </div>
+          {settle === 'PAY'
+            ? (
+              <div className="mt-2 space-y-2">
+                <p className="text-xs text-ink-400">You pay the other shop {formatMoney(costTotal)} now (registered on the Payments page).</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <select className="input" value={payMethod} onChange={(e) => setPayMethod(e.target.value)} aria-label="Paid by">
+                    <option value="CASH">Cash</option>
+                    <option value="BANK">Bank</option>
+                  </select>
+                  {payMethod === 'BANK' && <BankSelect value={bankId} onChange={setBankId} />}
+                </div>
+              </div>
+            )
+            : <p className="mt-2 text-sm font-semibold text-amber-700">You owe them {formatMoney(owed)} (saved under My Credits &amp; Loans)</p>}
         </div>
 
         <div className="flex justify-between rounded-xl bg-cream-100/70 px-3 py-2 text-sm text-ink-600">

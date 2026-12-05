@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   listNotifications, markNotificationRead, markAllNotificationsRead, holdNotification, approveNotification,
 } from '../../api/notifications.js';
+import { approveWarehouseEntry, rejectWarehouseEntry } from '../../api/warehouse.js';
 import { extractErrorMessage } from '../../api/client.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { useNotificationCounts } from '../../notifications/NotificationCountsContext.jsx';
@@ -25,6 +26,10 @@ import { formatDateTime } from '../../utils/format.js';
  * never undo or block them. A manual stock change (Add Batch / Remove Stock / initial stock) is
  * different - it is HELD, the stock has not moved, and "Review & approve" opens the Batches page
  * where approving it is what makes the stock move.
+ *
+ * A warehouse request (stock received / given out) is held the same way. Approving a receipt adds the stock. Approving a
+ * give-out moves no stock: it opens the Warehouse settle step, and the stock leaves as each sale is settled.
+ * A rejected request never moves stock.
  */
 
 const TABS = [
@@ -47,6 +52,8 @@ const REVIEW_BADGE = {
 
 // A manual stock change held for approval: the stock has not moved yet.
 const HELD_REQUEST = 'STOCK_CHANGE_REQUEST';
+// A warehouse request waiting for the admin: a receipt, or a give-out that is settled into sales once approved.
+const WAREHOUSE_REQUESTS = ['WAREHOUSE_RECEIVE', 'WAREHOUSE_ENTRY'];
 const HELD_BADGE = { ...REVIEW_BADGE, PENDING: { tone: 'warning', label: 'Waiting for approval' } };
 
 function timeAgo(iso) {
@@ -62,6 +69,7 @@ function timeAgo(iso) {
 
 export default function NotificationsPage() {
   const { hasPermission } = useAuth();
+  const navigate = useNavigate();
   const canReview = hasPermission('ACTIVITY_REVIEW');
   const canSettle = hasPermission('WAREHOUSE_SETTLE');
   const { counts, refresh } = useNotificationCounts();
@@ -123,6 +131,28 @@ export default function NotificationsPage() {
       await action(n.id);
       await load(true);
       await refresh();
+    } catch (err) {
+      setActionError(extractErrorMessage(err));
+      load(true);
+      refresh();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Approve / reject a warehouse request. A give-out then goes straight to the Warehouse settle step for that entry.
+  const reviewWarehouse = async (n, approve) => {
+    setBusyId(n.id);
+    setActionError('');
+    try {
+      if (approve) await approveWarehouseEntry(n.referenceId);
+      else await rejectWarehouseEntry(n.referenceId);
+      await refresh();
+      if (approve && n.referenceType === 'WAREHOUSE_ENTRY') {
+        navigate(`/warehouse?tab=settle&entry=${n.referenceId}`);
+        return;
+      }
+      await load(true);
     } catch (err) {
       setActionError(extractErrorMessage(err));
       load(true);
@@ -222,6 +252,8 @@ export default function NotificationsPage() {
                   onRead={() => run(n, markNotificationRead)}
                   onHold={() => run(n, holdNotification)}
                   onApprove={() => run(n, approveNotification)}
+                  onApproveWarehouse={() => reviewWarehouse(n, true)}
+                  onRejectWarehouse={() => reviewWarehouse(n, false)}
                 />
               ))}
             </ul>
@@ -233,12 +265,12 @@ export default function NotificationsPage() {
   );
 }
 
-function NotificationItem({ n, canReview, canSettle, busy, onRead, onHold, onApprove }) {
+function NotificationItem({ n, canReview, canSettle, busy, onRead, onHold, onApprove, onApproveWarehouse, onRejectWarehouse }) {
   const type = TYPE_ICON[n.type] ?? TYPE_ICON.STOCK_CHANGE;
   const held = n.referenceType === HELD_REQUEST;
-  // Stock the warehouse gave out: "approving" it means settling it into sales, so the button opens that step.
-  const giveOut = n.referenceType === 'WAREHOUSE_ENTRY';
-  const review = (held ? HELD_BADGE : REVIEW_BADGE)[n.reviewStatus] ?? REVIEW_BADGE.PENDING;
+  // Stock the warehouse received or gave out: waiting for the admin, and no stock has moved yet.
+  const warehouse = WAREHOUSE_REQUESTS.includes(n.referenceType);
+  const review = ((held || warehouse) ? HELD_BADGE : REVIEW_BADGE)[n.reviewStatus] ?? REVIEW_BADGE.PENDING;
   const navigate = useNavigate();
 
   return (
@@ -271,13 +303,16 @@ function NotificationItem({ n, canReview, canSettle, busy, onRead, onHold, onApp
             // Approving moves the stock, so it is done where the full details (cost included) are shown.
             <button onClick={() => navigate('/batches')} className="btn btn-primary btn-sm">Review &amp; approve</button>
           )}
-          {giveOut && canSettle && n.reviewStatus !== 'APPROVED' && (
-            <button onClick={() => navigate(`/warehouse?tab=settle&entry=${n.referenceId}`)} className="btn btn-primary btn-sm">Review &amp; settle</button>
+          {warehouse && canSettle && (n.reviewStatus === 'PENDING' || n.reviewStatus === 'ON_HOLD') && (
+            <>
+              <button onClick={onApproveWarehouse} disabled={busy} className="btn btn-primary btn-sm">Approve</button>
+              <button onClick={onRejectWarehouse} disabled={busy} className="btn btn-secondary btn-sm">Reject</button>
+            </>
           )}
-          {!held && !giveOut && canReview && n.reviewStatus === 'PENDING' && (
+          {!held && !warehouse && canReview && n.reviewStatus === 'PENDING' && (
             <button onClick={onHold} disabled={busy} className="btn btn-secondary btn-sm">Hold</button>
           )}
-          {!held && !giveOut && canReview && n.reviewStatus !== 'APPROVED' && (
+          {!held && !warehouse && canReview && n.reviewStatus !== 'APPROVED' && (
             <button onClick={onApprove} disabled={busy} className="btn btn-primary btn-sm">Approve</button>
           )}
           {!n.read && (

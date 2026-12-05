@@ -6,6 +6,9 @@ import { formatDateTime } from '../../utils/format.js';
 export default function EntryCard({ entry, canSettle, onSettle }) {
   const receive = entry.type === 'RECEIVE';
   const open = entry.status === 'OPEN';
+  // A request the admin has not approved yet (or rejected) has moved no stock - say so, for received and given-out alike.
+  const pending = entry.status === 'PENDING';
+  const rejected = entry.status === 'REJECTED';
   return (
     <li className="rounded-2xl border bg-cream-50 p-3.5 shadow-xs" style={{ borderColor: 'var(--card-border)' }}>
       <div className="flex items-start gap-3">
@@ -30,7 +33,12 @@ export default function EntryCard({ entry, canSettle, onSettle }) {
           {entry.note && <p className="mt-1 text-sm text-ink-600">{entry.note}</p>}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-ink-400">{formatDateTime(entry.createdAt)} · {entry.createdByName}</p>
-            {!receive && (
+            {(pending || rejected) && (
+              <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${rejected ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>
+                {rejected ? 'Rejected' : 'Waiting for approval'}
+              </span>
+            )}
+            {!receive && !pending && !rejected && (
               open ? (
                 canSettle ? (
                   <button type="button" onClick={() => onSettle(entry)} className="btn btn-primary btn-sm">

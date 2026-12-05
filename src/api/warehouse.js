@@ -38,6 +38,19 @@ export function settleWarehouseEntry(id, body) {
   return apiClient.post(`/warehouse/entries/${id}/settle`, body).then((res) => res.data);
 }
 
+/**
+ * POST /api/warehouse/entries/{id}/approve - the admin accepts a received / given-out request (WAREHOUSE_SETTLE).
+ * A receipt adds its stock now; a give-out moves no stock - it is settled into sales next (stock leaves as each sale is made).
+ */
+export function approveWarehouseEntry(id) {
+  return apiClient.post(`/warehouse/entries/${id}/approve`).then((res) => res.data);
+}
+
+/** POST /api/warehouse/entries/{id}/reject - the admin discards a request; its stock never moves. */
+export function rejectWarehouseEntry(id) {
+  return apiClient.post(`/warehouse/entries/${id}/reject`).then((res) => res.data);
+}
+
 /** GET /api/warehouse/entries/{id} - one log line (the notification's Settle button opens it). */
 export function getWarehouseEntry(id) {
   return apiClient.get(`/warehouse/entries/${id}`).then((res) => res.data);

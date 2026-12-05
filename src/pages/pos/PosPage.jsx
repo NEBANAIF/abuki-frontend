@@ -77,11 +77,15 @@ export default function PosPage() {
   const [receipt, setReceipt] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [outsideOpen, setOutsideOpen] = useState(false);   // the Buy & sell dialog
+  // Borrow / Give on credit: a neighbouring store takes the products without paying. POS only opens the loan (store =
+  // the customer, plus the date it is expected to repay); repayment, returns and exchanges are settled on the Loans page.
+  const [giveOnCredit, setGiveOnCredit] = useState(false);
+  const [repayDate, setRepayDate] = useState('');
 
   const subtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const discount = Number(discountAmount) || 0;
   const total = Math.max(subtotal - discount, 0);
-  const paid = amountPaid === '' ? total : Number(amountPaid) || 0;
+  const paid = giveOnCredit ? 0 : amountPaid === '' ? total : Number(amountPaid) || 0;
   const remaining = Math.max(total - paid, 0);
   const saleExpensesTotal = saleExpenses.reduce((sum, e) => sum + (Number(e.amountText) || 0), 0);
 
@@ -232,6 +236,12 @@ export default function PosPage() {
         return;
       }
     }
+    if (giveOnCredit) {
+      if (!customer) { setError('Choose the store that is taking the products (the customer).'); return; }
+      if (!repayDate) { setError('Enter the date the store is expected to repay.'); return; }
+      if (repayDate < new Date().toISOString().slice(0, 10)) { setError('The expected repayment date cannot be in the past.'); return; }
+      if (cart.some((line) => line.outside)) { setError('Products bought next door (Buy & Sell) cannot be given on credit in the same step - remove them first.'); return; }
+    }
     if (paymentMethod === 'BANK' && paid > 0 && !bankId) {
       setError('Choose the bank the payment went to.');
       return;
@@ -266,6 +276,8 @@ export default function PosPage() {
         discountAmount: discount,
         paymentMethod,
         amountPaid: paid,
+        giveOnCredit: giveOnCredit || undefined,
+        loanDueDate: giveOnCredit ? repayDate : undefined,
         bankId: paymentMethod === 'BANK' ? bankId : null,
         accountReference: paymentMethod !== 'CASH' ? accountReference : null,
         expenses: saleExpenses.map((e) => ({
@@ -291,6 +303,8 @@ export default function PosPage() {
     setCustomer(null);
     setDiscountAmount('');
     setPaymentMethod('CASH');
+    setGiveOnCredit(false);
+    setRepayDate('');
     setAmountPaid('');
     setBankId('');
     setAccountReference('');
@@ -524,6 +538,23 @@ export default function PosPage() {
           </div>
           )}
 
+          <div className="rounded-lg border border-cream-300 p-3">
+            <label className="flex items-center gap-2 text-xs font-medium text-ink-700">
+              <input type="checkbox" checked={giveOnCredit} onChange={(e) => setGiveOnCredit(e.target.checked)} />
+              Borrow / Give on credit (neighbouring store)
+            </label>
+            {giveOnCredit && (
+              <div className="mt-2 space-y-2">
+                <p className="text-xs text-ink-400">Choose the store as the customer above. Nothing is paid now - the products leave stock and an open loan is created. Repayment, returns and exchanges are settled on the Loans page.</p>
+                <div>
+                  <label className="text-xs text-ink-500">Expected repayment date</label>
+                  <input type="date" value={repayDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setRepayDate(e.target.value)} className="input mt-0.5" />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {!giveOnCredit && (<>
           <div>
             <label className="text-xs text-ink-500">Payment method</label>
             <select
@@ -567,6 +598,7 @@ export default function PosPage() {
             />
             <p className="mt-1 text-xs text-ink-400">Leave blank to pay the full total.</p>
           </div>
+          </>)}
 
           {hasPermission('EXPENSE_CREATE') && (
             <div className="rounded-lg border border-cream-300 p-3">
@@ -644,7 +676,7 @@ export default function PosPage() {
             disabled={submitting}
             className="btn btn-primary btn-lg w-full"
           >
-            {submitting ? 'Processing...' : 'Complete Sale'}
+            {submitting ? 'Processing...' : giveOnCredit ? 'Give on Credit' : 'Complete Sale'}
           </button>
         </div>
       </div>
@@ -652,9 +684,9 @@ export default function PosPage() {
       <OutsideItemDialog open={outsideOpen} branchId={user.branchId} onClose={() => setOutsideOpen(false)} onAdd={addOutsideLine} />
       <ConfirmDialog
         open={confirmOpen}
-        title="Complete this sale?"
+        title={giveOnCredit ? 'Give these products on credit?' : 'Complete this sale?'}
         description={`Total ${formatMoney(total)}${remaining > 0 ? `, ${formatMoney(remaining)} on credit` : ''}. This cannot be undone from here.`}
-        confirmLabel="Complete Sale"
+        confirmLabel={giveOnCredit ? 'Give on Credit' : 'Complete Sale'}
         busy={submitting}
         onConfirm={submitCheckout}
         onCancel={() => setConfirmOpen(false)}

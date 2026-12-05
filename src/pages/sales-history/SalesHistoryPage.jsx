@@ -75,6 +75,10 @@ export default function SalesHistoryPage() {
   };
 
   const rangeInvalid = Boolean(from && to && from > to);
+  // Units customers have already returned (a return never edits the sale itself, so the detail shows them beside it).
+  const returnedOf = (item) => (item.allocations || []).reduce((sum, al) => sum + (al.returnedQuantity || 0), 0);
+  const returnedAmount = selectedSale ? selectedSale.items.reduce((sum, i) => sum + returnedOf(i) * i.unitPrice, 0) : 0;
+  const anyReturned = selectedSale ? selectedSale.items.some((i) => returnedOf(i) > 0) : false;
   const filtersActive = Boolean(from || to || paymentStatus || saleStatus || product);
   const clearFilters = () => { setProductBoxKey((k) => k + 1); setPage(0); setFrom(''); setTo(''); setPaymentStatus(''); setSaleStatus(''); setProduct(null); };
 
@@ -179,6 +183,7 @@ export default function SalesHistoryPage() {
                 <tr className="border-b border-cream-200 text-left text-xs uppercase text-ink-400">
                   <th className="py-1.5 pr-3 font-medium">Product</th>
                   <th className="py-1.5 pr-3 text-right font-medium">Qty</th>
+                  {anyReturned && <th className="py-1.5 pr-3 text-right font-medium">Returned</th>}
                   <th className="py-1.5 pr-3 text-right font-medium">Price</th>
                   <th className="py-1.5 pr-3 text-right font-medium">Line Total</th>
                   {hasPermission('VIEW_PROFIT') && <th className="py-1.5 pr-3 text-right font-medium">COGS</th>}
@@ -196,6 +201,11 @@ export default function SalesHistoryPage() {
                       )}
                     </td>
                     <td className="py-1.5 pr-3 text-right">{item.quantity}</td>
+                    {anyReturned && (
+                      <td className="py-1.5 pr-3 text-right text-amber-700">
+                        {returnedOf(item) > 0 ? `${returnedOf(item)} (${item.quantity - returnedOf(item)} left)` : '—'}
+                      </td>
+                    )}
                     <td className="py-1.5 pr-3 text-right">{formatMoney(item.unitPrice)}</td>
                     <td className="py-1.5 pr-3 text-right">{formatMoney(item.lineTotal)}</td>
                     {hasPermission('VIEW_PROFIT') && <td className="py-1.5 pr-3 text-right text-ink-400">{formatMoney(item.cogs)}</td>}
@@ -207,6 +217,8 @@ export default function SalesHistoryPage() {
             <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 border-t border-cream-200 pt-3 text-sm">
               <Totals label="Discount" value={selectedSale.discountAmount} />
               <Totals label="Total" value={selectedSale.totalAmount} strong />
+              {anyReturned && <Totals label="Returned" value={returnedAmount} />}
+              {anyReturned && <Totals label="Net after returns" value={selectedSale.totalAmount - returnedAmount} strong />}
               <Totals label="Paid" value={selectedSale.paidAmount} />
               <Totals label="Owed" value={selectedSale.remainingAmount} />
               {hasPermission('VIEW_PROFIT') && <Totals label="Gross Profit" value={selectedSale.grossProfit} strong />}

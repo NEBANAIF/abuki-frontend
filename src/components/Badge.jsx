@@ -6,6 +6,7 @@ const TONE_BY_STATUS = {
   // Generic positive / completed states
   COMPLETED: 'success',
   PAID: 'success',
+  CLOSED: 'success',   // a settled loan / credit / return obligation
   RECEIVED: 'success',
   APPROVED: 'success',
   ACTIVE: 'success',

@@ -70,7 +70,8 @@ export default function WarehousePage() {
   }
 
   const recorded = (entry) => {
-    setNotice(`${entry.type === 'RECEIVE' ? 'Received' : 'Gave out'}: ${entry.quantity} ${entry.unit || ''} — ${entry.productName}`.replace(/\s+—/, ' —'));
+    // Recording only sends a request: the stock changes once the admin approves it.
+    setNotice(`${entry.type === 'RECEIVE' ? 'Receipt' : 'Give-out'} sent for approval: ${entry.quantity} ${entry.unit || ''} — ${entry.productName}`.replace(/\s+—/, ' —'));
     bump();
   };
 

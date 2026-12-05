@@ -95,7 +95,7 @@ export default function MovementDialog({ mode, product, branchId, onClose, onDon
             <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
             <button type="submit" disabled={busy || qty < 1 || tooMany} className={`btn ${receive ? 'btn-success' : 'btn-primary'}`}>
               <Icon name={receive ? 'plus' : 'check'} size={16} />
-              {busy ? 'Saving...' : receive ? 'Add to stock' : 'Give out'}
+              {busy ? 'Saving...' : 'Send for approval'}
             </button>
           </div>
         </form>

@@ -24,6 +24,20 @@ export function updateDebt(id, payload) {
   return apiClient.put(`/debts/${id}`, payload).then((res) => res.data);
 }
 
+/**
+ * Settle (part of) a credit by giving the supplier products.
+ * payload: { type: 'EXCHANGE_SAME' | 'EXCHANGE_DIFFERENT', branchId, paymentDate, lines: [{ debtItemId, productId, quantity, unitValue }],
+ *            cashPaid, method, reference, note }
+ */
+export function settleDebtByExchange(id, payload) {
+  return apiClient.post(`/debts/${id}/exchanges`, payload).then((res) => res.data);
+}
+
+/** The default value of giving some units of a product (their FIFO cost) and how many are in stock: { available, unitCost, ... } */
+export function getExchangeQuote(id, { productId, branchId, quantity }) {
+  return apiClient.get(`/debts/${id}/exchange-quote`, { params: { productId, branchId, quantity } }).then((res) => res.data);
+}
+
 /** payload: { amount, paymentDate, method, reference, note } */
 export function recordDebtPayment(id, payload) {
   return apiClient.post(`/debts/${id}/payments`, payload).then((res) => res.data);

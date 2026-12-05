@@ -17,7 +17,18 @@ import SearchInput from '../../components/SearchInput.jsx';
 import { fetchAllPages } from '../../utils/exporter.js';
 
 const METHODS = ['CASH', 'BANK', 'CREDIT'];
-const REFERENCE_LABELS = { SALE: 'Sale', LOAN_PAYMENT: 'Loan repayment', SUPPLIER_PAYMENT: 'Supplier payment' };
+const REFERENCE_LABELS = { SALE: 'Sale', LOAN_PAYMENT: 'Loan repayment', SUPPLIER_PAYMENT: 'Supplier payment', CUSTOMER_REFUND: 'Customer refund' };
+// Money the business paid out (a supplier payment) is shown with a minus; cash a supplier paid back is a 'refund'.
+const isOut = (r) => r.direction === 'OUT';
+// The same reference can carry money either way: say which (a refund / difference paid out, or cash paid back to us).
+const DIRECTION_LABELS = {
+  'SUPPLIER_PAYMENT:IN': 'Supplier refund',
+  'CUSTOMER_REFUND:IN': 'Exchange difference from customer',
+  'LOAN_PAYMENT:OUT': 'Loan difference paid back',
+};
+const referenceLabel = (r) => DIRECTION_LABELS[`${r.referenceType}:${r.direction}`] || REFERENCE_LABELS[r.referenceType] || r.referenceType;
+const signedAmount = (r) => (isOut(r) ? -Number(r.amount) : Number(r.amount));
+const amountText = (r) => (isOut(r) ? `− ${formatMoney(r.amount)}` : formatMoney(r.amount));
 const EMPTY_FILTERS = { from: '', to: '', method: '', bankId: '', referenceType: '', search: '' };
 
 /** One label/value row inside the payment detail modal. */
@@ -51,7 +62,7 @@ const COLUMNS = [
     render: (r) => (
       <div>
         <span className="font-medium text-ink-900">{r.referenceNumber || '—'}</span>
-        <span className="block text-xs text-ink-400">{REFERENCE_LABELS[r.referenceType] || r.referenceType}</span>
+        <span className="block text-xs text-ink-400">{referenceLabel(r)}</span>
       </div>
     ),
   },
@@ -76,20 +87,20 @@ const COLUMNS = [
   },
   { key: 'accountReference', header: 'Transaction ref', render: (r) => r.accountReference || '—' },
   { key: 'receivedByName', header: 'Received by', hideOnMobile: true },
-  { key: 'amount', header: 'Amount', className: 'text-right font-medium text-ink-900', render: (r) => formatMoney(r.amount) },
+  { key: 'amount', header: 'Amount', className: 'text-right font-medium text-ink-900', render: (r) => <span className={isOut(r) ? 'text-red-700' : undefined}>{amountText(r)}</span> },
 ];
 
 const EXPORT_COLUMNS = [
   { header: 'Date', value: (r) => r.createdAt, type: 'datetime' },
   { header: 'Reference', value: (r) => r.referenceNumber },
-  { header: 'Paid for', value: (r) => REFERENCE_LABELS[r.referenceType] || r.referenceType },
+  { header: 'Paid for', value: (r) => referenceLabel(r) },
   { header: 'Branch', value: (r) => r.branchName },
   { header: 'Method', value: (r) => r.method },
   { header: 'Bank', value: (r) => r.bankName },
   { header: 'Account number', value: (r) => r.bankAccountNumber },
   { header: 'Transaction ref', value: (r) => r.accountReference },
   { header: 'Received by', value: (r) => r.receivedByName },
-  { header: 'Amount', value: (r) => r.amount, type: 'money', total: true },
+  { header: 'Amount (− = paid out)', value: (r) => signedAmount(r), type: 'money', total: true },
 ];
 
 /** The table of payments: newest first, filterable by date, method, bank and what it paid for. */
@@ -199,7 +210,7 @@ export default function PaymentsTab() {
         open={!!selected}
         onClose={() => setSelected(null)}
         title={selected?.referenceNumber || 'Payment detail'}
-        description={REFERENCE_LABELS[selected?.referenceType] || selected?.referenceType}
+        description={selected ? referenceLabel(selected) : undefined}
       >
         {selected && (
           <div>
@@ -209,8 +220,8 @@ export default function PaymentsTab() {
             <DetailRow label="Bank" value={selected.bankName} />
             <DetailRow label="Account number" value={selected.bankAccountNumber} />
             <DetailRow label="Transaction ref" value={selected.accountReference} />
-            <DetailRow label="Received by" value={selected.receivedByName} />
-            <DetailRow label="Amount" value={formatMoney(selected.amount)} />
+            <DetailRow label={isOut(selected) ? 'Paid by' : 'Received by'} value={selected.receivedByName} />
+            <DetailRow label="Amount" value={amountText(selected)} />
           </div>
         )}
       </Modal>
