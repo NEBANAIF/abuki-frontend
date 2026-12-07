@@ -22,7 +22,7 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
   const [picked, setPicked] = useState(null);        // a registered product, when one was chosen
   const [suggestions, setSuggestions] = useState([]);
   const [quantity, setQuantity] = useState('1');
-  const [bought, setBought] = useState('');          // registered product only: units bought next door
+  const [bought, setBought] = useState('');          // units bought next door (empty = as many as are sold; more is allowed)
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [settle, setSettle] = useState('PAY');     // 'PAY' = pay the other shop now, 'CREDIT' = owe it (My Credits & Loans)
@@ -47,7 +47,7 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
   }, [name, picked, branchId]);
 
   const qty = Number.parseInt(quantity, 10) || 0;
-  const boughtQty = picked ? (Number.parseInt(bought, 10) || qty) : qty;
+  const boughtQty = Number.parseInt(bought, 10) || qty;
   const costTotal = (Number(cost) || 0) * boughtQty;
   const paidNow = settle === 'PAY' ? costTotal : 0;
   const owed = Math.max(costTotal - paidNow, 0);
@@ -60,7 +60,7 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
     if (qty < 1) { setError('Enter the quantity.'); return; }
     if (price === '' || !(Number(price) > 0)) { setError('Enter the selling price.'); return; }
     if (cost === '') { setError('Enter what you paid for each unit.'); return; }
-    if (boughtQty < 1 || boughtQty > qty) { setError('The quantity bought next door must be between 1 and the quantity sold.'); return; }
+    if (boughtQty < 1) { setError('Enter how many units you bought next door.'); return; }
     if (settle === 'CREDIT' && !seller.trim()) { setError('Enter the shop you owe, so the credit can be found under My Credits & Loans.'); return; }
     if (settle === 'PAY' && payMethod === 'BANK' && !bankId) { setError('Choose the bank you paid from.'); return; }
     onAdd({
@@ -71,7 +71,7 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
       quantity: qty, quantityText: String(qty),
       outside: {
         name: itemName,
-        quantity: picked ? boughtQty : undefined,
+        quantity: bought === '' ? undefined : boughtQty,   // more than sold is fine: the extra stays in stock
         unitCost: Number(cost),
         sellerName: seller.trim() || undefined,
         amountPaid: settle === 'PAY' ? undefined : 0,
@@ -129,12 +129,13 @@ export default function OutsideItemDialog({ open, branchId, onClose, onAdd }) {
               <span className="period-mini">Cost (each)</span>
               <input className="input" inputMode="decimal" value={cost} placeholder="0.00" onChange={(e) => setCost(decimal(e.target.value))} />
             </label>
-            {picked ? (
-              <label className="block">
-                <span className="period-mini">Units bought there</span>
-                <input className="input" inputMode="numeric" value={bought} onChange={(e) => setBought(digits(e.target.value))} />
-              </label>
-            ) : <div />}
+            <label className="block">
+              <span className="period-mini">Units bought there</span>
+              <input className="input" inputMode="numeric" value={bought} placeholder={String(qty || '')} onChange={(e) => setBought(digits(e.target.value))} />
+            </label>
+            {boughtQty > qty && (
+              <p className="col-span-2 text-xs text-sage-700">{boughtQty - qty} extra stay in stock after this sale - search the item name in POS to sell them later.</p>
+            )}
             <label className="col-span-2 block">
               <span className="period-mini">{settle === 'CREDIT' ? 'Shop you owe' : 'Shop name (optional)'}</span>
               <input className="input" value={seller} onChange={(e) => setSeller(e.target.value)} placeholder="Who sold it" autoComplete="off" />

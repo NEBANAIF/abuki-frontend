@@ -41,9 +41,31 @@ const SETTLE_MODES = [
 ];
 const today = () => new Date().toISOString().slice(0, 10);
 
+// A supplier credit or a customer refund belongs to the branch it came from and is always settled there. A bank loan or any
+// other credit entered by hand defaults to its own branch but may be paid from another.
+const isBranchBound = (debt) => !!debt.branchId && ['SUPPLIER_CREDIT', 'CUSTOMER_REFUND'].includes(debt.debtType);
+
+function BranchField({ debt, user, branches, branchId, setBranchId, label }) {
+  if (isBranchBound(debt)) {
+    return <p className="text-sm text-ink-500">{label}: <strong className="text-ink-900">{debt.branchName}</strong> <span className="text-xs text-ink-400">(the branch this credit belongs to)</span></p>;
+  }
+  if (user?.branchId) {
+    return <p className="text-sm text-ink-500">{label}: <strong className="text-ink-900">{debt.branchName || user.branchName || 'your branch'}</strong></p>;
+  }
+  return (
+    <Field label={`${label}${debt.branchName ? ` (default: ${debt.branchName})` : ''}`}>
+      <select required className="input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+        <option value="">Choose a branch</option>
+        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </Field>
+  );
+}
+
 const COLUMNS = [
   { key: 'lenderName', header: 'Lender', render: (r) => <span className="font-medium text-ink-900">{r.lenderName}</span> },
   { key: 'debtType', header: 'Type', render: (r) => typeLabel(r.debtType) },
+  { key: 'branchName', header: 'Branch', hideOnMobile: true, render: (r) => r.branchName || '—' },
   { key: 'totalAmount', header: 'To repay', render: (r) => formatMoney(r.totalAmount), className: 'text-right' },
   { key: 'remainingAmount', header: 'Still owed', render: (r) => formatMoney(r.remainingAmount), className: 'text-right' },
   { key: 'dueDate', header: 'Due', render: (r) => (r.dueDate ? formatDate(r.dueDate) : '—') },
@@ -147,6 +169,7 @@ export default function DebtsPage() {
         {selected && (
           <div className="space-y-4 text-sm">
             <Row label="Type" value={typeLabel(selected.debtType)} />
+            <Row label="Branch" value={selected.branchName || '—'} />
             {selected.purchaseOrderNumber && <Row label="Purchase order" value={selected.purchaseOrderNumber} />}
             {selected.description && <Row label="Description" value={selected.description} />}
             <Row label={selected.debtType === 'CUSTOMER_REFUND' ? 'Refund owed' : 'Amount borrowed'} value={formatMoney(selected.principalAmount)} />
@@ -237,7 +260,14 @@ function Field({ label, children }) {
 
 /** Add a new credit/loan, or edit an existing one (debt = null for new). */
 function DebtFormModal({ debt, onClose, onSaved }) {
+  const { user } = useAuth();
   const editing = !!debt;
+  // The branch this credit belongs to (paying it defaults to it). A credit from a purchase keeps the purchase's branch.
+  const [formBranchId, setFormBranchId] = useState(debt?.branchId ?? user?.branchId ?? '');
+  const [formBranches, setFormBranches] = useState([]);
+  useEffect(() => {
+    if (!user?.branchId) listBranches().then(setFormBranches).catch(() => setFormBranches([]));
+  }, [user?.branchId]);
   const [form, setForm] = useState({
     lenderName: debt?.lenderName ?? '',
     debtType: debt?.debtType ?? 'BANK_LOAN',
@@ -266,6 +296,7 @@ function DebtFormModal({ debt, onClose, onSaved }) {
       startDate: form.startDate,
       dueDate: form.dueDate || undefined,
       notes: form.notes.trim() || undefined,
+      branchId: formBranchId || undefined,
     };
     try {
       const saved = editing ? await updateDebt(debt.id, payload) : await createDebt(payload);
@@ -310,6 +341,14 @@ function DebtFormModal({ debt, onClose, onSaved }) {
             <input type="date" className="input" value={form.dueDate} onChange={(e) => set({ dueDate: e.target.value })} />
           </Field>
         </div>
+        {!user?.branchId && !debt?.purchaseOrderNumber && (
+          <Field label="Branch (the credit belongs to - paying it defaults to this branch)">
+            <select className="input" value={formBranchId} onChange={(e) => setFormBranchId(e.target.value)}>
+              <option value="">No specific branch</option>
+              {formBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Notes (optional)">
           <textarea rows={2} maxLength={1000} className="input" value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
         </Field>
@@ -357,15 +396,15 @@ export function SettlementModal({ debt, user, onClose, onDone }) {
 function MoneyForm({ debt, user, onClose, onDone }) {
   const [form, setForm] = useState({ amount: debt.remainingAmount, paymentDate: today(), method: 'CASH', reference: '', note: '' });
   const [bankId, setBankId] = useState('');
-  const [branchId, setBranchId] = useState(user?.branchId || '');
+  // Money paid is registered on the Payments page at a branch: by default the credit's own branch (see BranchField).
+  const [branchId, setBranchId] = useState(debt.branchId || user?.branchId || '');
   const [branches, setBranches] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  // Money paid is registered on the Payments page at a branch: the user's own, or one chosen here.
   useEffect(() => {
-    if (!user?.branchId) listBranches().then(setBranches).catch(() => setBranches([]));
-  }, [user?.branchId]);
+    if (!user?.branchId && !isBranchBound(debt)) listBranches().then(setBranches).catch(() => setBranches([]));
+  }, [user?.branchId, debt]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -410,14 +449,7 @@ function MoneyForm({ debt, user, onClose, onDone }) {
         </Field>
       </div>
       {form.method === 'BANK' && <Field label="Bank"><BankSelect required value={bankId} onChange={setBankId} /></Field>}
-      {!user?.branchId && (
-        <Field label="Paid from branch">
-          <select required className="input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            <option value="">Choose a branch</option>
-            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </Field>
-      )}
+      <BranchField debt={debt} user={user} branches={branches} branchId={branchId} setBranchId={setBranchId} label="Paid from branch" />
       <Field label="Note (optional)">
         <input maxLength={400} className="input" value={form.note} onChange={(e) => set({ note: e.target.value })} />
       </Field>
@@ -443,7 +475,7 @@ const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 function ExchangeForm({ debt, type, user, onClose, onDone }) {
   const same = type === 'EXCHANGE_SAME';
   const [branches, setBranches] = useState([]);
-  const [branchId, setBranchId] = useState(user?.branchId || '');
+  const [branchId, setBranchId] = useState(debt.branchId || user?.branchId || '');
   const [date, setDate] = useState(today());
   const [lines, setLines] = useState(() => (same
     ? (debt.items || []).filter((i) => i.quantity - i.exchangedQuantity > 0).map((i) => ({ key: i.id, item: i, qty: '' }))
@@ -456,8 +488,8 @@ function ExchangeForm({ debt, type, user, onClose, onDone }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!user?.branchId) listBranches().then(setBranches).catch(() => setBranches([]));
-  }, [user?.branchId]);
+    if (!user?.branchId && !isBranchBound(debt)) listBranches().then(setBranches).catch(() => setBranches([]));
+  }, [user?.branchId, debt]);
 
   const patch = (key, p) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));
 
@@ -523,14 +555,7 @@ function ExchangeForm({ debt, type, user, onClose, onDone }) {
   return (
     <form onSubmit={submit} className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {!user?.branchId && (
-          <Field label="Products come from">
-            <select required className="input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              <option value="">Choose a branch</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </Field>
-        )}
+        <div className="sm:col-span-2"><BranchField debt={debt} user={user} branches={branches} branchId={branchId} setBranchId={setBranchId} label="Products come from" /></div>
         <Field label="Date">
           <input required type="date" max={today()} className="input" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>

@@ -23,9 +23,13 @@ export function listStockChanges({ status = 'PENDING', page = 0, size = 50 } = {
   return apiClient.get('/stock-changes', { params: { status, page, size } }).then((res) => res.data);
 }
 
-/** STOCK_APPROVE: this is the moment the stock actually moves. Fails (and stays pending) if it can no longer be applied. */
-export function approveStockChange(id) {
-  return apiClient.post(`/stock-changes/${id}/approve`).then((res) => res.data);
+/**
+ * STOCK_APPROVE: this is the moment the stock actually moves. Fails (and stays pending) if it can no longer be applied.
+ * costPrice: the cost per unit the approver gives a batch that was entered without one (item.costNeeded) - the person
+ * who entered it could not see costs. Needs the cost permission; ignored when the batch already has a cost.
+ */
+export function approveStockChange(id, costPrice) {
+  return apiClient.post(`/stock-changes/${id}/approve`, costPrice != null ? { costPrice } : {}).then((res) => res.data);
 }
 
 /** STOCK_APPROVE, or the person who entered it: discard it - the stock never moves. */

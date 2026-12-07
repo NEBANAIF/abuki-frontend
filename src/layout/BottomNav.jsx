@@ -8,6 +8,9 @@ import { useNotificationCounts } from '../notifications/NotificationCountsContex
 // Phone-only tab bar. It shows the first four of these pages the signed-in user is allowed to open,
 // plus "More" which opens the full menu. Same permission rules as the sidebar, so nobody sees a tab they cannot use.
 const PREFERRED = ['/dashboard', '/pos', '/sales-history', '/inventory', '/warehouse', '/customers', '/purchases', '/finance', '/reports'];
+// The admin (Super Admin) does not sell at the till, so Finance takes POS's place in the tab bar. POS stays one tap away
+// under "More", and store / warehouse staff keep POS as before.
+const PREFERRED_ADMIN = ['/dashboard', '/finance', '/sales-history', '/inventory', '/warehouse', '/customers', '/purchases', '/reports'];
 const SHORT_LABEL = { '/sales-history': 'Sales' }; // "Sales History" is too long for a tab
 
 export default function BottomNav({ onOpenMenu }) {
@@ -16,7 +19,8 @@ export default function BottomNav({ onOpenMenu }) {
   const unread = counts?.unread ?? 0;
 
   const allowed = visibleSections(hasPermission, user).flatMap((s) => s.items).filter((i) => i.to);
-  const tabs = PREFERRED.map((to) => allowed.find((i) => i.to === to)).filter(Boolean).slice(0, 4);
+  const order = user?.role === 'SUPER_ADMIN' ? PREFERRED_ADMIN : PREFERRED;
+  const tabs = order.map((to) => allowed.find((i) => i.to === to)).filter(Boolean).slice(0, 4);
 
   return (
     <nav aria-label="Quick navigation" className="bottom-nav md:hidden">

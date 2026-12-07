@@ -203,6 +203,8 @@ function PendingStockChanges({ reloadKey, onApplied }) {
   const { refresh: refreshCounts } = useNotificationCounts();
   const canApprove = hasPermission('STOCK_APPROVE');
   const canSee = canApprove || hasPermission('BATCH_CREATE') || hasPermission('STOCK_ADJUST');
+  const canSetCost = hasPermission('VIEW_COSTS');
+  const [costs, setCosts] = useState({});   // request id -> the cost the approver types for a batch entered without one
   const [items, setItems] = useState([]);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
@@ -293,11 +295,27 @@ function PendingStockChanges({ reloadKey, onApplied }) {
                   {c.batchNumber && <> · from batch {c.batchNumber}</>}
                   {c.note && <> — {c.note}</>}
                 </p>
+                {c.costNeeded && (
+                  <p className="text-amber-700">
+                    No cost entered{canApprove && canSetCost ? ' - enter what one unit cost to approve it.' : ' - it needs approval by someone who can set costs.'}
+                  </p>
+                )}
                 <p className="text-xs text-ink-400">Entered by {c.requestedByName} · {formatDateTime(c.requestedAt)}</p>
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 items-center gap-2">
+                {c.costNeeded && canApprove && canSetCost && (
+                  <input
+                    type="number" min="0" step="0.01" aria-label="Cost per unit" placeholder="Cost each"
+                    className="input !h-9 w-28" value={costs[c.id] ?? ''}
+                    onChange={(e) => setCosts((m) => ({ ...m, [c.id]: e.target.value }))}
+                  />
+                )}
                 {canApprove && (
-                  <button disabled={busyId === c.id} onClick={() => run(c, () => approveStockChange(c.id))} className="btn btn-primary btn-sm">
+                  <button
+                    disabled={busyId === c.id || (c.costNeeded && (!canSetCost || (costs[c.id] ?? '') === ''))}
+                    onClick={() => run(c, () => approveStockChange(c.id, c.costNeeded ? Number(costs[c.id]) : undefined))}
+                    className="btn btn-primary btn-sm"
+                  >
                     Approve
                   </button>
                 )}
@@ -324,7 +342,9 @@ function PendingStockChanges({ reloadKey, onApplied }) {
  */
 function StockChangeModal({ open, mode, onClose, onSubmitted }) {
   const adding = mode === 'ADD_BATCH';
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
+  // Someone who cannot see costs does not enter one: the approver gives it while approving.
+  const canSeeCosts = hasPermission('VIEW_COSTS');
   const { isSuperAdmin, scopeParams } = useBranchScope();
   const [branches, setBranches] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -368,7 +388,7 @@ function StockChangeModal({ open, mode, onClose, onSubmitted }) {
           productId: form.product.id,
           branchId,
           quantity: Number(form.quantity),
-          costPrice: Number(form.costPrice),
+          costPrice: canSeeCosts ? Number(form.costPrice) : undefined,
           receivedDate: form.receivedDate || undefined,
           expiryDate: form.expiryDate || undefined,
           note: form.note.trim() || undefined,
@@ -422,11 +442,11 @@ function StockChangeModal({ open, mode, onClose, onSubmitted }) {
           </span>
             <input required type="number" min="1" step="1" className="input" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
           </label>
-          {adding ? (
+          {adding && canSeeCosts ? (
             <label className="block"><span className="mb-1 block text-xs font-medium text-ink-500">Cost price (per unit)</span>
               <input required type="number" min="0" step="0.01" className="input" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value })} />
             </label>
-          ) : (
+          ) : adding ? null : (
             <label className="block"><span className="mb-1 block text-xs font-medium text-ink-500">Why is it leaving?</span>
               <select className="input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}>
                 {REMOVAL_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}

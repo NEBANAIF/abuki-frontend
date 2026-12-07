@@ -40,10 +40,11 @@ export function settleWarehouseEntry(id, body) {
 
 /**
  * POST /api/warehouse/entries/{id}/approve - the admin accepts a received / given-out request (WAREHOUSE_SETTLE).
- * A receipt adds its stock now; a give-out moves no stock - it is settled into sales next (stock leaves as each sale is made).
+ * A receipt adds its stock now, at the cost the admin gives; a give-out moves no stock - it is settled into sales next (stock leaves as each sale is made).
  */
-export function approveWarehouseEntry(id) {
-  return apiClient.post(`/warehouse/entries/${id}/approve`).then((res) => res.data);
+export function approveWarehouseEntry(id, costPrice) {
+  // costPrice: the cost per unit the admin gives received stock (the operator enters none). Not used for a give-out.
+  return apiClient.post(`/warehouse/entries/${id}/approve`, costPrice != null ? { costPrice } : {}).then((res) => res.data);
 }
 
 /** POST /api/warehouse/entries/{id}/reject - the admin discards a request; its stock never moves. */

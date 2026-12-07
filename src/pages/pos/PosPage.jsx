@@ -134,6 +134,7 @@ export default function PosPage() {
           productId: product.id,
           name: product.name,
           sku: product.sku,
+          available: product.availableStock ?? null,   // what is on the shelf at this branch right now
           unitPrice: 0,
           priceText: '',
           quantity: 1,
@@ -163,11 +164,8 @@ export default function PosPage() {
     const quantity = Math.max(1, parseInt(digits, 10) || 1);
     setCart((prev) => prev.map((line) => {
       if (line.lineId !== lineId) return line;
-      // a registered product partly bought outside can never have more bought outside than is sold
-      const outside = line.outside && line.productId
-        ? { ...line.outside, quantity: Math.min(line.outside.quantity ?? quantity, quantity) }
-        : line.outside;
-      return { ...line, quantity, quantityText: digits, outside };
+      // units bought outside may be more than are sold (the rest stays in stock), so changing the quantity sold leaves them be
+      return { ...line, quantity, quantityText: digits };
     }));
   }
 
@@ -345,6 +343,7 @@ export default function PosPage() {
                   >
                     <span>
                       {p.name} <span className="text-ink-400">({p.sku})</span>
+                      <span className={`ml-2 text-xs ${(p.availableStock ?? 0) > 0 ? 'text-ink-400' : 'font-semibold text-red-600'}`}>{p.availableStock ?? 0} in stock</span>
                     </span>
                     <span className="shrink-0 rounded-md bg-cream-100 px-2 py-0.5 text-xs font-medium text-sage-700">Add</span>
                   </button>
@@ -371,8 +370,13 @@ export default function PosPage() {
                         <p className="truncate text-sm font-medium text-slate-800">{line.name}</p>
                         <p className="truncate text-xs text-ink-400">
                           {line.outside
-                            ? `${line.sku} · Bought outside · cost ${formatMoney(line.outside.unitCost)} each`
+                            ? `${line.sku} · Bought outside${line.outside.quantity != null && line.outside.quantity !== line.quantity ? ` (${line.outside.quantity} bought)` : ''} · cost ${formatMoney(line.outside.unitCost)} each`
                             : `${line.sku} · ${chosen ? `Batch ${chosen.batchNumber}` : line.batchId ? 'Chosen batch' : 'Oldest batch first'}`}
+                          {!line.outside && line.available != null && (
+                            <span className={line.quantity > line.available ? 'font-semibold text-red-600' : ''}>
+                              {` · ${line.available} in stock`}{line.quantity > line.available ? ` - only ${line.available} available` : ''}
+                            </span>
+                          )}
                         </p>
                       </div>
                       <div className="text-right">
@@ -456,7 +460,7 @@ export default function PosPage() {
       {/* Right: customer + payment + totals */}
       <div className="space-y-4">
         <div className="card card-pad">
-          <h2 className="section-title mb-2">Customer</h2>
+          <h2 id="pos-customer" className="section-title mb-2">{giveOnCredit ? 'Customer (the store)' : 'Customer'}</h2>
           {customer ? (
             <div className="flex items-center justify-between rounded-lg bg-cream-50 px-3 py-2 text-sm">
               <span>{customer.name}</span>
@@ -545,7 +549,12 @@ export default function PosPage() {
             </label>
             {giveOnCredit && (
               <div className="mt-2 space-y-2">
-                <p className="text-xs text-ink-400">Choose the store as the customer above. Nothing is paid now - the products leave stock and an open loan is created. Repayment, returns and exchanges are settled on the Loans page.</p>
+                <div className="flex items-center justify-between gap-2 rounded-md bg-cream-100 px-2.5 py-1.5 text-sm">
+                  <span className="text-ink-500">Store: <strong className={customer ? 'text-ink-900' : 'text-red-600'}>{customer ? customer.name : 'not chosen yet'}</strong></span>
+                  <button type="button" onClick={() => document.getElementById('pos-customer')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                    className="text-xs font-medium text-sage-600 hover:underline">{customer ? 'Change' : 'Choose store'}</button>
+                </div>
+                <p className="text-xs text-ink-400">Search or add the store under Customer at the top of this panel. Nothing is paid now - the products leave stock and an open loan is created. Repayment, returns and exchanges are settled on the Loans page.</p>
                 <div>
                   <label className="text-xs text-ink-500">Expected repayment date</label>
                   <input type="date" value={repayDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setRepayDate(e.target.value)} className="input mt-0.5" />
