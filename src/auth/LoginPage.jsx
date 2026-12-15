@@ -33,7 +33,10 @@ export default function LoginPage() {
       // The remembered page may be one the previous person was using: only go back to it if this user can open it,
       // otherwise start from "/" which picks the first page they are allowed.
       const can = (p) => Boolean(me?.permissions?.includes(p));
-      navigate(canOpenPath(from, can, me) ? from : '/', { replace: true });
+      // The Super Admin always starts on the Dashboard ("/" picks it), even if the session ran out while they were on
+      // another page such as POS. Everyone else returns to where they were, when they are allowed there.
+      const goBack = me?.role !== 'SUPER_ADMIN' && canOpenPath(from, can, me);
+      navigate(goBack ? from : '/', { replace: true });
     }
     catch (err) { setError(extractErrorMessage(err)); }
     finally     { setSubmitting(false); }
