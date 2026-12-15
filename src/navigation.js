@@ -31,7 +31,7 @@ export const NAV_SECTIONS = [
       { label: 'Batches', to: '/batches', icon: 'batches', permissions: ['BATCH_VIEW'] },
       // The warehouse operator's page (record stock in/out - quantities only) and the admin's "settle into sales" tab.
       { label: 'Warehouse', to: '/warehouse', icon: 'building', permissions: ['WAREHOUSE_LOG', 'WAREHOUSE_SETTLE'], workplace: 'WAREHOUSE' },
-      { label: 'Transfers', to: '/transfers', icon: 'transfers', permissions: ['TRANSFER_CREATE', 'TRANSFER_APPROVE', 'TRANSFER_RECEIVE'] },
+      { label: 'Transfers', to: '/transfers', icon: 'transfers', permissions: ['TRANSFER_REQUEST', 'TRANSFER_SHIP', 'TRANSFER_RECEIVE', 'TRANSFER_CONFIRM', 'TRANSFER_ADMIN_APPROVE', 'TRANSFER_VIEW'] },
       { label: 'Stock History', to: '/stock-history', icon: 'history', permissions: ['STOCK_HISTORY_VIEW'] },
     ],
   },
@@ -94,6 +94,19 @@ export function visibleSections(hasPermission, user) {
   return NAV_SECTIONS
     .map((section) => ({ ...section, items: section.items.filter((item) => canOpen(item, hasPermission, user)) }))
     .filter((section) => section.items.length > 0);
+}
+
+/**
+ * Can this user open this address? Pages that are not in the menu (a detail page under a menu page, such as
+ * /dashboard/revenue) follow the nearest menu page above them; an address that belongs to no menu page is left alone.
+ */
+export function canOpenPath(path, hasPermission, user) {
+  const items = NAV_SECTIONS.flatMap((s) => s.items).filter((i) => i.to);
+  const exact = items.find((i) => i.to === path);
+  const parent = exact || items
+    .filter((i) => path.startsWith(`${i.to}/`))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  return parent ? canOpen(parent, hasPermission, user) : true;
 }
 
 /** Where to send someone who has just logged in: the first page they can open, or null if none. */

@@ -145,21 +145,22 @@ function TransactionsLedger({ from, to, scopeParams, canSeeProfit }) {
 
   const [type, setType] = useState('');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
   const [data, setData] = useState(null);
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
 
   const load = () => {
     setStatus('loading');
-    searchFinancialTransactions({ ...scopeParams, type: type || undefined, from, to, page })
+    searchFinancialTransactions({ ...scopeParams, type: type || undefined, from, to, page, size: pageSize })
       .then((res) => { setData(res); setStatus('ready'); })
       .catch((err) => { setError(extractErrorMessage(err)); setStatus('error'); });
   };
 
-  useEffect(load, [type, page, from, to, scopeParams.scope, scopeParams.branchId]);
+  useEffect(load, [type, page, pageSize, from, to, scopeParams.scope, scopeParams.branchId]);
   // A COGS row can slip in from a stale selection if permissions change mid-session; drop it client-side too.
   useEffect(() => { if (type === 'COGS' && !canSeeProfit) setType(''); }, [canSeeProfit, type]);
-  useEffect(() => { setPage(0); }, [type, from, to]);
+  useEffect(() => { setPage(0); }, [type, from, to, pageSize]);
 
   const rows = (data?.content || []).filter((r) => canSeeProfit || r.type !== 'COGS');
 
@@ -223,13 +224,16 @@ function TransactionsLedger({ from, to, scopeParams, canSeeProfit }) {
         </div>
       </div>
 
-      {status === 'loading' && <LoadingState />}
+      {status === 'loading' && !data && <LoadingState />}
       {status === 'error' && <ErrorState message={error} onRetry={load} />}
-      {status === 'ready' && data && (
-        <>
+      {data && status !== 'error' && (
+        <div className={status === 'loading' ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
           <DataTable columns={columns} rows={rows} emptyMessage="No financial transactions for this period." />
-          <Pagination page={data.page} totalPages={data.totalPages} totalElements={data.totalElements} onPageChange={setPage} />
-        </>
+          <Pagination
+            page={data.page} totalPages={data.totalPages} totalElements={data.totalElements} onPageChange={setPage}
+            pageSize={pageSize} onPageSizeChange={setPageSize}
+          />
+        </div>
       )}
     </div>
   );

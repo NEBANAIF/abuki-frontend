@@ -16,6 +16,9 @@ const TONE_BY_STATUS = {
   PARTIALLY_PAID: 'warning',
   PARTIALLY_RECEIVED: 'warning',
   IN_TRANSIT: 'info',
+  REQUESTED: 'warning',          // transfer: asked for, waiting for the sending branch to ship
+  SHIPPED: 'info',               // transfer: shipped, on its way
+  SENDER_CONFIRMED: 'warning',   // transfer: confirmed by the sender, waiting for an admin
   ARRIVED: 'success',
   NOT_SHIPPED: 'neutral',
   NOT_RECEIVED: 'neutral',

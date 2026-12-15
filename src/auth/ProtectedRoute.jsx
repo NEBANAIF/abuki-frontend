@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext.jsx';
 import LoadingState from '../components/LoadingState.jsx';
 
@@ -43,6 +43,7 @@ export default function ProtectedRoute({ children, requiredPermission }) {
           <p className="mt-1 text-sm text-ink-500">
             Ask a manager if you believe this is a mistake.
           </p>
+          <Link to="/" replace className="btn btn-secondary mt-4 inline-flex">Go to my pages</Link>
         </div>
       </div>
     );

@@ -67,6 +67,7 @@ export default function RolesPage() {
       draft.name !== current.name
       || (draft.description || '') !== (current.description || '')
       || !sameSet(draft.permissions, new Set(current.permissions))
+      || (!current.systemRole && !current.superAdmin && current.userCount === 0 && draft.branchType !== (current.branchType || 'STORE'))
     ));
 
   const selectRole = (role) => {
@@ -247,12 +248,25 @@ export default function RolesPage() {
                 </p>
               </div>
             ) : (
+              <div className="space-y-2">
+              {/* A custom role nobody has yet can still be moved between a store and a warehouse. */}
+              {current && !current.systemRole && !current.superAdmin && current.userCount === 0 && (
+                <label className="block max-w-xs">
+                  <span className="mb-1 block text-xs font-medium text-ink-500">This role works at</span>
+                  <select className="input" value={draft.branchType} onChange={(e) => setDraft({ ...draft, branchType: e.target.value })}>
+                    <option value="STORE">A store</option>
+                    <option value="WAREHOUSE">A warehouse</option>
+                  </select>
+                </label>
+              )}
               <p className="text-xs text-ink-500">
                 {current && current.superAdmin
                   ? 'Full access to everything, in every branch. This role cannot be changed.'
                   : `Works at a ${current && current.branchType ? current.branchType.toLowerCase() : 'branch'}`
                     + `${current && current.canManageBranch ? ' and can be set as a branch manager' : ''}.`}
+                {current && !current.systemRole && !current.superAdmin && current.userCount > 0 && ' Where it works can be changed only while no one has this role.'}
               </p>
+              </div>
             )}
 
             {!(current && current.superAdmin) && (

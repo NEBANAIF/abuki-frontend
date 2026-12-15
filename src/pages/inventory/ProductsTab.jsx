@@ -290,6 +290,7 @@ export default function ProductsTab() {
         currentCost={editing ? costOf(editing)?.oldestCost : undefined}
         canAdjustStock={canAdjustStock}
         canAddStock={canAddStock}
+        canSeeCosts={canSeeCosts}
         costLocked={costLocked}
         scopeParams={scopeParams}
         onClose={() => setFormOpen(false)}
@@ -347,7 +348,7 @@ export default function ProductsTab() {
  * just reflects whatever is on hand.
  */
 function ProductFormModal({
-  open, product, currentStock, currentCost, canAdjustStock, canAddStock, costLocked, scopeParams,
+  open, product, currentStock, currentCost, canAdjustStock, canAddStock, canSeeCosts, costLocked, scopeParams,
   onClose, onSaved,
 }) {
   const { user } = useAuth();
@@ -363,7 +364,9 @@ function ProductFormModal({
   // the Initial Stock cost field, and same Settings toggle disables it: the
   // one switch covers both "don't ask for a cost at creation" and "don't let
   // it be changed afterwards either".
-  const showCostCorrection = Boolean(product) && canAdjustStock && currentStock > 0;
+  // Cost prices are only for people with the cost permission, here as everywhere else: without it the form has no
+  // cost field at all, and new stock goes in without a cost for an approver who can see costs to fill in.
+  const showCostCorrection = Boolean(product) && canAdjustStock && canSeeCosts && currentStock > 0;
 
   useEffect(() => {
     if (open) {
@@ -428,7 +431,7 @@ function ProductFormModal({
             productId: created.id,
             branchId,
             quantity: qty,
-            costPrice: costLocked || form.initialCostPrice === '' ? 0 : Number(form.initialCostPrice),
+            costPrice: !canSeeCosts ? undefined : (costLocked || form.initialCostPrice === '' ? 0 : Number(form.initialCostPrice)),
             note: 'Initial stock',
           });
         } catch (stockErr) {
@@ -483,7 +486,7 @@ function ProductFormModal({
                 onChange={(e) => setForm({ ...form, initialStock: e.target.value })}
               />
             </Field>
-            {showInitialStock && (
+            {showInitialStock && canSeeCosts && (
               <Field label={costLocked ? 'Cost Price (locked)' : 'Cost Price (optional)'}>
                 <input
                   type="number"

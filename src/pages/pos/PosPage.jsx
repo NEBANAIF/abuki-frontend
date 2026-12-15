@@ -12,6 +12,13 @@ import { formatMoney } from '../../utils/format.js';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import OutsideItemDialog from './OutsideItemDialog.jsx';
 
+/** Today as YYYY-MM-DD in the cashier's own time zone (toISOString would give the UTC day, which can be yesterday). */
+function localToday() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 const PAYMENT_METHODS = ['CASH', 'BANK', 'CREDIT'];
 const SALE_EXPENSE_CATEGORIES = ['LABOR', 'TRANSPORT', 'MAINTENANCE', 'OTHER'];
 
@@ -48,7 +55,6 @@ export default function PosPage() {
   // What this cashier's role may do or see (set on the Roles & Permissions page).
   const canSeeCost = hasPermission('VIEW_COSTS');
   const canChooseBatch = hasPermission('POS_CHOOSE_BATCH');
-  const canGiveDiscount = hasPermission('POS_DISCOUNT');
 
   // Whether an out-of-stock product should be left out of the search below - a system-wide switch
   // (Settings page), fetched once. Defaults to false (show everything, today's behavior) until it loads.
@@ -64,7 +70,6 @@ export default function PosPage() {
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
 
-  const [discountAmount, setDiscountAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [amountPaid, setAmountPaid] = useState('');
   // For a BANK payment: the registered bank picked from the dropdown, plus an optional reference
@@ -81,10 +86,12 @@ export default function PosPage() {
   // the customer, plus the date it is expected to repay); repayment, returns and exchanges are settled on the Loans page.
   const [giveOnCredit, setGiveOnCredit] = useState(false);
   const [repayDate, setRepayDate] = useState('');
+  // When the sale really happened. '' means today (so a page left open overnight still saves as the day it is submitted).
+  const [saleDate, setSaleDate] = useState('');
+  const [remark, setRemark] = useState('');
 
   const subtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-  const discount = Number(discountAmount) || 0;
-  const total = Math.max(subtotal - discount, 0);
+  const total = Math.max(subtotal, 0);
   const paid = giveOnCredit ? 0 : amountPaid === '' ? total : Number(amountPaid) || 0;
   const remaining = Math.max(total - paid, 0);
   const saleExpensesTotal = saleExpenses.reduce((sum, e) => sum + (Number(e.amountText) || 0), 0);
@@ -134,6 +141,7 @@ export default function PosPage() {
           productId: product.id,
           name: product.name,
           sku: product.sku,
+          available: product.availableStock ?? null,   // what is on the shelf at this branch right now
           unitPrice: 0,
           priceText: '',
           quantity: 1,
@@ -163,11 +171,8 @@ export default function PosPage() {
     const quantity = Math.max(1, parseInt(digits, 10) || 1);
     setCart((prev) => prev.map((line) => {
       if (line.lineId !== lineId) return line;
-      // a registered product partly bought outside can never have more bought outside than is sold
-      const outside = line.outside && line.productId
-        ? { ...line.outside, quantity: Math.min(line.outside.quantity ?? quantity, quantity) }
-        : line.outside;
-      return { ...line, quantity, quantityText: digits, outside };
+      // units bought outside may be more than are sold (the rest stays in stock), so changing the quantity sold leaves them be
+      return { ...line, quantity, quantityText: digits };
     }));
   }
 
@@ -242,6 +247,10 @@ export default function PosPage() {
       if (repayDate < new Date().toISOString().slice(0, 10)) { setError('The expected repayment date cannot be in the past.'); return; }
       if (cart.some((line) => line.outside)) { setError('Products bought next door (Buy & Sell) cannot be given on credit in the same step - remove them first.'); return; }
     }
+    if (saleDate && saleDate > localToday()) {
+      setError('The sale date cannot be in the future.');
+      return;
+    }
     if (paymentMethod === 'BANK' && paid > 0 && !bankId) {
       setError('Choose the bank the payment went to.');
       return;
@@ -273,7 +282,9 @@ export default function PosPage() {
           batchId: line.batchId || null,
           outside: line.outside || undefined,   // bought next door for this sale (Buy & sell)
         })),
-        discountAmount: discount,
+        discountAmount: 0,
+        saleDate: saleDate || undefined,
+        remark: remark.trim() || undefined,
         paymentMethod,
         amountPaid: paid,
         giveOnCredit: giveOnCredit || undefined,
@@ -287,7 +298,7 @@ export default function PosPage() {
           paymentMethod: 'CASH',
         })),
       });
-      setReceipt(sale);
+      setReceipt({ ...sale, saleDate: saleDate || null });
       resetForNextSale();
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -301,7 +312,6 @@ export default function PosPage() {
     setCart([]);
     setBatchesByProduct({}); // stock just changed - reload batch lists when next needed
     setCustomer(null);
-    setDiscountAmount('');
     setPaymentMethod('CASH');
     setGiveOnCredit(false);
     setRepayDate('');
@@ -309,6 +319,8 @@ export default function PosPage() {
     setBankId('');
     setAccountReference('');
     setSaleExpenses([]);
+    setRemark('');
+    // saleDate is kept on purpose: past sales are usually entered several in a row. The amber notice keeps it visible.
   }
 
   if (!user?.branchId) {
@@ -345,6 +357,7 @@ export default function PosPage() {
                   >
                     <span>
                       {p.name} <span className="text-ink-400">({p.sku})</span>
+                      <span className={`ml-2 text-xs ${(p.availableStock ?? 0) > 0 ? 'text-ink-400' : 'font-semibold text-red-600'}`}>{p.availableStock ?? 0} in stock</span>
                     </span>
                     <span className="shrink-0 rounded-md bg-cream-100 px-2 py-0.5 text-xs font-medium text-sage-700">Add</span>
                   </button>
@@ -371,8 +384,13 @@ export default function PosPage() {
                         <p className="truncate text-sm font-medium text-slate-800">{line.name}</p>
                         <p className="truncate text-xs text-ink-400">
                           {line.outside
-                            ? `${line.sku} · Bought outside · cost ${formatMoney(line.outside.unitCost)} each`
+                            ? `${line.sku} · Bought outside${line.outside.quantity != null && line.outside.quantity !== line.quantity ? ` (${line.outside.quantity} bought)` : ''} · cost ${formatMoney(line.outside.unitCost)} each`
                             : `${line.sku} · ${chosen ? `Batch ${chosen.batchNumber}` : line.batchId ? 'Chosen batch' : 'Oldest batch first'}`}
+                          {!line.outside && line.available != null && (
+                            <span className={line.quantity > line.available ? 'font-semibold text-red-600' : ''}>
+                              {` · ${line.available} in stock`}{line.quantity > line.available ? ` - only ${line.available} available` : ''}
+                            </span>
+                          )}
                         </p>
                       </div>
                       <div className="text-right">
@@ -456,7 +474,7 @@ export default function PosPage() {
       {/* Right: customer + payment + totals */}
       <div className="space-y-4">
         <div className="card card-pad">
-          <h2 className="section-title mb-2">Customer</h2>
+          <h2 id="pos-customer" className="section-title mb-2">{giveOnCredit ? 'Customer (the store)' : 'Customer'}</h2>
           {customer ? (
             <div className="flex items-center justify-between rounded-lg bg-cream-50 px-3 py-2 text-sm">
               <span>{customer.name}</span>
@@ -523,20 +541,42 @@ export default function PosPage() {
         <div className="card card-pad space-y-3">
           <h2 className="section-title">Payment</h2>
 
-          {canGiveDiscount && (
           <div>
-            <label className="text-xs text-ink-500">Discount</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={discountAmount}
-              placeholder="0"
-              onFocus={(e) => e.target.select()}
-              onChange={(e) => setDiscountAmount(cleanDecimal(e.target.value))}
+            <label className="text-xs text-ink-500" htmlFor="pos-sale-date">Sale date</label>
+            <div className="mt-0.5 flex gap-2">
+              <input
+                id="pos-sale-date"
+                type="date"
+                value={saleDate || localToday()}
+                max={localToday()}
+                onChange={(e) => setSaleDate(!e.target.value || e.target.value === localToday() ? '' : e.target.value)}
+                className="input flex-1"
+              />
+              {saleDate && (
+                <button type="button" onClick={() => setSaleDate('')} className="btn btn-secondary">Today</button>
+              )}
+            </div>
+            {saleDate ? (
+              <p className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">
+                Recording this as a past sale on {saleDate}. Stock, payment, reports and history will use that day.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-ink-400">Today. Change it to enter a sale that was completed earlier.</p>
+            )}
+          </div>
+
+          <div>
+            <label className="text-xs text-ink-500" htmlFor="pos-remark">Remark (optional)</label>
+            <textarea
+              id="pos-remark"
+              rows={2}
+              maxLength={500}
+              value={remark}
+              onChange={(e) => setRemark(e.target.value)}
+              placeholder="e.g. Sold on paper receipt, entered late"
               className="input mt-0.5"
             />
           </div>
-          )}
 
           <div className="rounded-lg border border-cream-300 p-3">
             <label className="flex items-center gap-2 text-xs font-medium text-ink-700">
@@ -545,7 +585,12 @@ export default function PosPage() {
             </label>
             {giveOnCredit && (
               <div className="mt-2 space-y-2">
-                <p className="text-xs text-ink-400">Choose the store as the customer above. Nothing is paid now - the products leave stock and an open loan is created. Repayment, returns and exchanges are settled on the Loans page.</p>
+                <div className="flex items-center justify-between gap-2 rounded-md bg-cream-100 px-2.5 py-1.5 text-sm">
+                  <span className="text-ink-500">Store: <strong className={customer ? 'text-ink-900' : 'text-red-600'}>{customer ? customer.name : 'not chosen yet'}</strong></span>
+                  <button type="button" onClick={() => document.getElementById('pos-customer')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                    className="text-xs font-medium text-sage-600 hover:underline">{customer ? 'Change' : 'Choose store'}</button>
+                </div>
+                <p className="text-xs text-ink-400">Search or add the store under Customer at the top of this panel. Nothing is paid now - the products leave stock and an open loan is created. Repayment, returns and exchanges are settled on the Loans page.</p>
                 <div>
                   <label className="text-xs text-ink-500">Expected repayment date</label>
                   <input type="date" value={repayDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setRepayDate(e.target.value)} className="input mt-0.5" />
@@ -645,12 +690,6 @@ export default function PosPage() {
               <dt className="text-ink-500">Subtotal</dt>
               <dd>{formatMoney(subtotal)}</dd>
             </div>
-            {canGiveDiscount && (
-              <div className="flex justify-between">
-                <dt className="text-ink-500">Discount</dt>
-                <dd>{discount > 0 ? '-' : ''}{formatMoney(discount)}</dd>
-              </div>
-            )}
             <div className="flex justify-between text-base font-semibold text-ink-900">
               <dt>Total</dt>
               <dd>{formatMoney(total)}</dd>
@@ -685,7 +724,7 @@ export default function PosPage() {
       <ConfirmDialog
         open={confirmOpen}
         title={giveOnCredit ? 'Give these products on credit?' : 'Complete this sale?'}
-        description={`Total ${formatMoney(total)}${remaining > 0 ? `, ${formatMoney(remaining)} on credit` : ''}. This cannot be undone from here.`}
+        description={`${saleDate ? `Dated ${saleDate}. ` : ''}Total ${formatMoney(total)}${remaining > 0 ? `, ${formatMoney(remaining)} on credit` : ''}. This cannot be undone from here.`}
         confirmLabel={giveOnCredit ? 'Give on Credit' : 'Complete Sale'}
         busy={submitting}
         onConfirm={submitCheckout}
@@ -707,7 +746,7 @@ function ReceiptModal({ sale, onClose }) {
           </span>
           <div>
             <h2 className="text-base font-semibold text-ink-900">Sale complete</h2>
-            <p className="text-sm text-ink-500">{sale.saleNumber}</p>
+            <p className="text-sm text-ink-500">{sale.saleNumber}{sale.saleDate ? ` · ${sale.saleDate}` : ''}</p>
           </div>
         </div>
         <ul className="mt-4 space-y-1 border-t border-cream-200 pt-3 text-sm">
@@ -736,6 +775,7 @@ function ReceiptModal({ sale, onClose }) {
             </div>
           )}
         </div>
+        {sale.remark && <p className="mt-3 border-t border-cream-200 pt-3 text-sm text-ink-500">Remark: {sale.remark}</p>}
         <button
           onClick={onClose}
           className="btn btn-primary btn-lg mt-6 w-full"

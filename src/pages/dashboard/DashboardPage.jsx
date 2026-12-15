@@ -50,9 +50,11 @@ export default function DashboardPage() {
 
   // Every figure has its own switch (set per role on the Roles & Permissions page). The server
   // already leaves out anything the role may not see; this hides the matching card as well.
+  // Revenue opens the page that shows how the figure is made, for this same period.
+  const revenueLink = `/dashboard/revenue?from=${from}&to=${to}`;
   const kpis = [
     { label: 'Total Sales', value: summary.totalSalesCount, isCount: true, icon: 'sales', permission: 'DASHBOARD_REVENUE' },
-    { label: 'Revenue', value: summary.revenue, icon: 'finance', permission: 'DASHBOARD_REVENUE' },
+    { label: 'Revenue', value: summary.revenue, icon: 'finance', permission: 'DASHBOARD_REVENUE', to: revenueLink, hint: 'Tap for the calculation' },
     { label: 'COGS', value: summary.cogs, icon: 'purchases', permission: 'VIEW_PROFIT' },
     { label: 'Gross Profit', value: summary.grossProfit, icon: 'trendUp', permission: 'VIEW_PROFIT' },
     { label: 'Expenses', value: summary.totalExpenses, icon: 'expenses', permission: 'DASHBOARD_EXPENSES' },
@@ -149,6 +151,8 @@ export default function DashboardPage() {
               icon={kpi.icon}
               warn={kpi.warn}
               emphasize={kpi.emphasize}
+              to={kpi.to}
+              hint={kpi.hint}
               value={kpi.isRaw ? kpi.value : kpi.isCount ? kpi.value : formatMoney(kpi.value)}
             />
           ))}

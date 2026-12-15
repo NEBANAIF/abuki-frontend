@@ -4,6 +4,7 @@ import LoginPage from './auth/LoginPage.jsx';
 import ProtectedRoute from './auth/ProtectedRoute.jsx';
 import AppLayout from './layout/AppLayout.jsx';
 import DashboardPage from './pages/dashboard/DashboardPage.jsx';
+import RevenueDetailPage from './pages/dashboard/RevenueDetailPage.jsx';
 import PosPage from './pages/pos/PosPage.jsx';
 import InventoryPage from './pages/inventory/InventoryPage.jsx';
 import BatchesPage from './pages/batches/BatchesPage.jsx';
@@ -67,6 +68,7 @@ export default function App() {
         }
       >
         <Route path="/dashboard" element={<ProtectedRoute requiredPermission={ROUTE_PERMISSIONS['/dashboard']}><DashboardPage /></ProtectedRoute>} />
+        <Route path="/dashboard/revenue" element={<ProtectedRoute requiredPermission="DASHBOARD_REVENUE"><RevenueDetailPage /></ProtectedRoute>} />
         <Route path="/branches" element={<ProtectedRoute requiredPermission={ROUTE_PERMISSIONS['/branches']}><BranchesPage /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute requiredPermission={ROUTE_PERMISSIONS['/notifications']}><NotificationsPage /></ProtectedRoute>} />
         <Route path="/branch-products" element={<ProtectedRoute requiredPermission={ROUTE_PERMISSIONS['/branch-products']}><BranchProductsPage /></ProtectedRoute>} />

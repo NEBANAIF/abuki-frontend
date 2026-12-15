@@ -29,11 +29,13 @@ const COLUMNS = [
   { key: 'paymentStatus', header: 'Payment', render: (r) => <Badge status={r.paymentStatus} /> },
   { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
   { key: 'createdAt', header: 'Date', render: (r) => formatDateTime(r.createdAt) },
+  { key: 'remark', header: 'Remark', render: (r) => r.remark || '—' },
 ];
 
 const EXPORT_COLUMNS = [
   { header: 'Sale #', value: (r) => r.saleNumber },
   { header: 'Date', value: (r) => r.createdAt, type: 'datetime' },
+  { header: 'Remark', value: (r) => r.remark || '' },
   { header: 'Branch', value: (r) => r.branchName },
   { header: 'Customer', value: (r) => r.customerName || 'Walk-in' },
   { header: 'Total', value: (r) => r.totalAmount, type: 'money', total: true },
@@ -170,6 +172,7 @@ export default function SalesHistoryPage() {
               <Info label="Cashier" value={selectedSale.createdByName} />
               <Info label="Status" value={<Badge status={selectedSale.paymentStatus} />} />
               <Info label="Date" value={formatDateTime(selectedSale.createdAt)} />
+              {selectedSale.remark && <Info label="Remark" value={selectedSale.remark} />}
             </div>
 
             {selectedSale.status === 'CANCELLED' && (

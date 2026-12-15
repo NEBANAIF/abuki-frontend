@@ -6,3 +6,10 @@ export function fetchDashboardSummary({ scope = 'ALL', branchId, from, to } = {}
     .get('/dashboard/summary', { params: { scope, branchId, from, to } })
     .then((res) => res.data);
 }
+
+/** The working behind the Revenue figure for a period: sales, discounts, refunds by day, with the products sold. */
+export function fetchRevenueBreakdown({ scope = 'ALL', branchId, from, to } = {}) {
+  return apiClient
+    .get('/dashboard/revenue-breakdown', { params: { scope, branchId, from, to } })
+    .then((res) => res.data);
+}

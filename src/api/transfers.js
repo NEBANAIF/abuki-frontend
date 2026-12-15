@@ -21,24 +21,43 @@ export function createTransfer(transfer) {
   return apiClient.post('/transfers', transfer).then((res) => res.data);
 }
 
-export function approveTransfer(id) {
-  return apiClient.post(`/transfers/${id}/approve`).then((res) => res.data);
-}
-
+/** Branch A refuses a request (only while REQUESTED). */
 export function rejectTransfer(id, reason) {
   return apiClient.post(`/transfers/${id}/reject`, { reason }).then((res) => res.data);
 }
 
+/** Branch B withdraws its request (only while REQUESTED). */
 export function cancelTransfer(id) {
   return apiClient.post(`/transfers/${id}/cancel`).then((res) => res.data);
 }
 
-/** Source branch releases stock - this is when FIFO consumption actually happens. */
-export function dispatchTransfer(id) {
-  return apiClient.post(`/transfers/${id}/dispatch`).then((res) => res.data);
+/**
+ * 2. Branch A (TRANSFER_SHIP) records what it ships: that quantity leaves its stock.
+ * payload: { items: [{ itemId, shippedQuantity }], note }
+ */
+export function shipTransfer(id, payload) {
+  return apiClient.post(`/transfers/${id}/ship`, payload).then((res) => res.data);
 }
 
-/** Destination branch confirms arrival - new batches created there, preserving original cost. */
-export function receiveTransfer(id) {
-  return apiClient.post(`/transfers/${id}/receive`).then((res) => res.data);
+/**
+ * 3. Branch B (TRANSFER_RECEIVE) records what actually arrived: that quantity is added to its stock; the difference is kept.
+ * payload: { items: [{ itemId, receivedQuantity }], note }
+ */
+export function receiveTransfer(id, payload) {
+  return apiClient.post(`/transfers/${id}/receive`, payload).then((res) => res.data);
+}
+
+/** 4. Branch A (TRANSFER_CONFIRM) confirms what was received and the discrepancy. */
+export function confirmTransfer(id, note) {
+  return apiClient.post(`/transfers/${id}/confirm`, { note }).then((res) => res.data);
+}
+
+/** 5. An admin (TRANSFER_ADMIN_APPROVE) approves: the transfer is completed and locked. */
+export function completeTransfer(id, note) {
+  return apiClient.post(`/transfers/${id}/complete`, { note }).then((res) => res.data);
+}
+
+/** The short report: requested / shipped / received / discrepancy, branches and final status. */
+export function getTransferReport(id) {
+  return apiClient.get(`/transfers/${id}/report`).then((res) => res.data);
 }

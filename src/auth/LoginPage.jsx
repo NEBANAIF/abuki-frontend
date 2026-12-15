@@ -7,6 +7,7 @@ import { useAppName } from '../config/BrandContext.jsx';
 import { useTheme } from '../config/ThemeContext.jsx';
 import { resolveLogin } from '../config/loginConfig.js';
 import LoginScreen, { loginButtonColor } from './LoginScreen.jsx';
+import { canOpenPath } from '../navigation.js';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -27,7 +28,13 @@ export default function LoginPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError(null); setSubmitting(true);
-    try   { await login(email, password); navigate(from, { replace: true }); }
+    try {
+      const me = await login(email, password);
+      // The remembered page may be one the previous person was using: only go back to it if this user can open it,
+      // otherwise start from "/" which picks the first page they are allowed.
+      const can = (p) => Boolean(me?.permissions?.includes(p));
+      navigate(canOpenPath(from, can, me) ? from : '/', { replace: true });
+    }
     catch (err) { setError(extractErrorMessage(err)); }
     finally     { setSubmitting(false); }
   }

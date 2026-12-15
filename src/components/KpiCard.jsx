@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 
 const TONES = ['kpi-0','kpi-1','kpi-2','kpi-3','kpi-4','kpi-5','kpi-6','kpi-7','kpi-8','kpi-9'];
@@ -15,7 +16,7 @@ function valueSizes(text, ownRow) {
   return { desktop, phone };
 }
 
-export default function KpiCard({ label, value, emphasize = false, warn = false, icon, hint, trend, index = 0, wide }) {
+export default function KpiCard({ label, value, emphasize = false, warn = false, icon, hint, trend, index = 0, wide, to }) {
   const text = String(value ?? '');
   // `wide` can force it either way; by default a long figure takes the whole row on a phone.
   const ownRow = wide ?? text.length >= LONG_VALUE_CHARS;
@@ -26,9 +27,11 @@ export default function KpiCard({ label, value, emphasize = false, warn = false,
   const iconCol  = warn ? '#c0392b' : emphasize ? '#3a6040' : 'var(--kpi-accent, #a3a676)';
   const accentColor = warn ? '#e07070' : emphasize ? '#5e7852' : 'var(--kpi-accent, #a3a676)';
 
-  return (
+  // With `to` the whole card is a link (e.g. Revenue opens its detail page); the grid cell is then the link itself.
+  const span = ownRow ? 'max-sm:col-span-full' : '';
+  const card = (
     <div
-      className={`group relative overflow-hidden rounded-xl border shadow-kpi transition duration-150 hover:shadow-raised ${ownRow ? 'max-sm:col-span-full' : ''} ${tone}`}
+      className={`group relative overflow-hidden rounded-xl border shadow-kpi transition duration-150 hover:shadow-raised ${to ? 'h-full cursor-pointer' : span} ${tone}`}
     >
       {/* Top accent stripe */}
       <div
@@ -86,4 +89,9 @@ export default function KpiCard({ label, value, emphasize = false, warn = false,
       </div>
     </div>
   );
+  return to ? (
+    <Link to={to} className={`block rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-sage-500 ${span}`} aria-label={`${label}: ${text} - open details`}>
+      {card}
+    </Link>
+  ) : card;
 }

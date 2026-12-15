@@ -141,11 +141,11 @@ export default function NotificationsPage() {
   };
 
   // Approve / reject a warehouse request. A give-out then goes straight to the Warehouse settle step for that entry.
-  const reviewWarehouse = async (n, approve) => {
+  const reviewWarehouse = async (n, approve, cost) => {
     setBusyId(n.id);
     setActionError('');
     try {
-      if (approve) await approveWarehouseEntry(n.referenceId);
+      if (approve) await approveWarehouseEntry(n.referenceId, cost);
       else await rejectWarehouseEntry(n.referenceId);
       await refresh();
       if (approve && n.referenceType === 'WAREHOUSE_ENTRY') {
@@ -252,7 +252,7 @@ export default function NotificationsPage() {
                   onRead={() => run(n, markNotificationRead)}
                   onHold={() => run(n, holdNotification)}
                   onApprove={() => run(n, approveNotification)}
-                  onApproveWarehouse={() => reviewWarehouse(n, true)}
+                  onApproveWarehouse={(cost) => reviewWarehouse(n, true, cost)}
                   onRejectWarehouse={() => reviewWarehouse(n, false)}
                 />
               ))}
@@ -270,6 +270,11 @@ function NotificationItem({ n, canReview, canSettle, busy, onRead, onHold, onApp
   const held = n.referenceType === HELD_REQUEST;
   // Stock the warehouse received or gave out: waiting for the admin, and no stock has moved yet.
   const warehouse = WAREHOUSE_REQUESTS.includes(n.referenceType);
+  // Received stock has no cost until the admin approves it and gives one (the operator does not enter it).
+  const needsCost = n.referenceType === 'WAREHOUSE_RECEIVE';
+  const { hasPermission: can } = useAuth();
+  const canSetCost = can('VIEW_COSTS');
+  const [cost, setCost] = useState('');
   const review = ((held || warehouse) ? HELD_BADGE : REVIEW_BADGE)[n.reviewStatus] ?? REVIEW_BADGE.PENDING;
   const navigate = useNavigate();
 
@@ -303,9 +308,23 @@ function NotificationItem({ n, canReview, canSettle, busy, onRead, onHold, onApp
             // Approving moves the stock, so it is done where the full details (cost included) are shown.
             <button onClick={() => navigate('/batches')} className="btn btn-primary btn-sm">Review &amp; approve</button>
           )}
+          {n.referenceType === 'STOCK_TRANSFER' && (
+            // a transfer notification: the step it is about is done on the Transfers page
+            <button onClick={() => navigate(`/transfers?open=${n.referenceId}`)} className="btn btn-primary btn-sm">Open transfer</button>
+          )}
           {warehouse && canSettle && (n.reviewStatus === 'PENDING' || n.reviewStatus === 'ON_HOLD') && (
             <>
-              <button onClick={onApproveWarehouse} disabled={busy} className="btn btn-primary btn-sm">Approve</button>
+              {needsCost && canSetCost && (
+                <input
+                  type="number" min="0" step="0.01" aria-label="Cost per unit" placeholder="Cost each"
+                  className="input !h-9 w-28" value={cost} onChange={(e) => setCost(e.target.value)}
+                />
+              )}
+              <button
+                onClick={() => onApproveWarehouse(needsCost ? Number(cost) : undefined)}
+                disabled={busy || (needsCost && (!canSetCost || cost === ''))}
+                className="btn btn-primary btn-sm"
+              >Approve</button>
               <button onClick={onRejectWarehouse} disabled={busy} className="btn btn-secondary btn-sm">Reject</button>
             </>
           )}
