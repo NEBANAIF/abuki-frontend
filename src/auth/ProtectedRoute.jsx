@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext.jsx';
 import LoadingState from '../components/LoadingState.jsx';
 
@@ -36,17 +36,10 @@ export default function ProtectedRoute({ children, requiredPermission }) {
   const allowed = permissions.length === 0 || permissions.some((p) => hasPermission(p));
 
   if (!allowed) {
-    return (
-      <div className="flex h-full items-center justify-center p-8 text-center">
-        <div>
-          <p className="text-lg font-medium text-ink-700">You don't have access to this page.</p>
-          <p className="mt-1 text-sm text-ink-500">
-            Ask a manager if you believe this is a mistake.
-          </p>
-          <Link to="/" replace className="btn btn-secondary mt-4 inline-flex">Go to my pages</Link>
-        </div>
-      </div>
-    );
+    // A page this person cannot open (a remembered address from someone else's session, an old bookmark, a home-screen
+    // shortcut to /dashboard...) is not a dead end: send them to the first page their role does allow. Home ("/") only
+    // ever picks a page they can open, so this cannot loop; if they have no page at all, Home says so itself.
+    return <Navigate to="/" replace />;
   }
 
   return children;
