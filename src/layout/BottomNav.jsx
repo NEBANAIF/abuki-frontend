@@ -8,11 +8,11 @@ import { useNotificationCounts } from '../notifications/NotificationCountsContex
 // Phone-only tab bar. The bar has room for five tabs. A user with five pages or fewer sees all of them and no "More";
 // with more than five they see the first four plus "More", which opens the full menu. Same permission rules as the
 // sidebar, so nobody sees a tab they cannot use.
+const MAX_TABS = 5;
 const PREFERRED = ['/dashboard', '/pos', '/sales-history', '/inventory', '/warehouse', '/customers', '/purchases', '/finance', '/reports'];
 // The admin (Super Admin) does not sell at the till, so Finance takes POS's place in the tab bar. POS stays one tap away
 // under "More", and store / warehouse staff keep POS as before.
 const PREFERRED_ADMIN = ['/dashboard', '/finance', '/sales-history', '/inventory', '/warehouse', '/customers', '/purchases', '/reports'];
-const MAX_TABS = 5;
 const SHORT_LABEL = { '/sales-history': 'Sales' }; // "Sales History" is too long for a tab
 
 export default function BottomNav({ onOpenMenu }) {
@@ -44,13 +44,13 @@ export default function BottomNav({ onOpenMenu }) {
         </NavLink>
       ))}
       {showMore && (
-      <button type="button" onClick={onOpenMenu} className="bottom-tab" aria-label="Open menu">
-        <span className="bottom-tab-icon">
-          <Icon name="menu" size={20} strokeWidth={2} />
-          {unread > 0 && <span className="bottom-tab-dot" aria-hidden="true" />}
-        </span>
-        <span className="bottom-tab-label">More</span>
-      </button>
+        <button type="button" onClick={onOpenMenu} className="bottom-tab" aria-label="Open menu">
+          <span className="bottom-tab-icon">
+            <Icon name="menu" size={20} strokeWidth={2} />
+            {unread > 0 && <span className="bottom-tab-dot" aria-hidden="true" />}
+          </span>
+          <span className="bottom-tab-label">More</span>
+        </button>
       )}
     </nav>
   );
