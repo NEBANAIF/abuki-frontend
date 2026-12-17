@@ -55,6 +55,9 @@ export default function PosPage() {
   // What this cashier's role may do or see (set on the Roles & Permissions page).
   const canSeeCost = hasPermission('VIEW_COSTS');
   const canChooseBatch = hasPermission('POS_CHOOSE_BATCH');
+  // A past date needs the switch; a role without approval rights sends the sale to an admin to approve.
+  const canApproveDates = hasPermission('SALE_DATE_APPROVE');
+  const canBackdate = canApproveDates || hasPermission('SALE_BACKDATE');
 
   // Whether an out-of-stock product should be left out of the search below - a system-wide switch
   // (Settings page), fetched once. Defaults to false (show everything, today's behavior) until it loads.
@@ -247,6 +250,10 @@ export default function PosPage() {
       if (repayDate < new Date().toISOString().slice(0, 10)) { setError('The expected repayment date cannot be in the past.'); return; }
       if (cart.some((line) => line.outside)) { setError('Products bought next door (Buy & Sell) cannot be given on credit in the same step - remove them first.'); return; }
     }
+    if (saleDate && !canBackdate) {
+      setError('Your role is not allowed to enter a sale with a past date.');
+      return;
+    }
     if (saleDate && saleDate > localToday()) {
       setError('The sale date cannot be in the future.');
       return;
@@ -283,7 +290,7 @@ export default function PosPage() {
           outside: line.outside || undefined,   // bought next door for this sale (Buy & sell)
         })),
         discountAmount: 0,
-        saleDate: saleDate || undefined,
+        saleDate: canBackdate && saleDate ? saleDate : undefined,
         remark: remark.trim() || undefined,
         paymentMethod,
         amountPaid: paid,
@@ -420,28 +427,28 @@ export default function PosPage() {
                     {line.editing && (
                       <div className="mt-2 grid grid-cols-2 gap-2">
                         <label className="block">
-                          <span className="mb-1 block text-xs font-medium text-ink-500">Selling price</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            autoFocus
-                            value={line.priceText}
-                            placeholder="0.00"
-                            onFocus={(e) => e.target.select()}
-                            onChange={(e) => updatePrice(line.lineId, e.target.value)}
-                            className={`input ${priced ? '' : 'border-amber-400 focus:border-amber-500 focus:ring-amber-500/15'}`}
-                          />
-                        </label>
-                        <label className="block">
                           <span className="mb-1 block text-xs font-medium text-ink-500">Quantity</span>
                           <input
                             type="text"
                             inputMode="numeric"
+                            autoFocus
                             value={line.quantityText}
                             onFocus={(e) => e.target.select()}
                             onChange={(e) => updateQuantity(line.lineId, e.target.value)}
                             onBlur={() => updateLine(line.lineId, { quantityText: String(line.quantity) })}
                             className="input"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-xs font-medium text-ink-500">Selling price</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={line.priceText}
+                            placeholder="0.00"
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => updatePrice(line.lineId, e.target.value)}
+                            className={`input ${priced ? '' : 'border-amber-400 focus:border-amber-500 focus:ring-amber-500/15'}`}
                           />
                         </label>
                         {canChooseBatch && !line.outside && (
@@ -541,6 +548,7 @@ export default function PosPage() {
         <div className="card card-pad space-y-3">
           <h2 className="section-title">Payment</h2>
 
+          {canBackdate && (
           <div>
             <label className="text-xs text-ink-500" htmlFor="pos-sale-date">Sale date</label>
             <div className="mt-0.5 flex gap-2">
@@ -563,7 +571,11 @@ export default function PosPage() {
             ) : (
               <p className="mt-1 text-xs text-ink-400">Today. Change it to enter a sale that was completed earlier.</p>
             )}
+            {saleDate && !canApproveDates && (
+              <p className="mt-1 text-xs font-medium text-amber-800">The admin is told and has to approve this sale because of its date.</p>
+            )}
           </div>
+          )}
 
           <div>
             <label className="text-xs text-ink-500" htmlFor="pos-remark">Remark (optional)</label>

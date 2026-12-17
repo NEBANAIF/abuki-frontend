@@ -56,3 +56,18 @@ export function importSales(file, { branchId, bankId } = {}) {
     .post('/sales/import', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
     .then((res) => res.data);
 }
+
+/** An admin accepts the past date of a sale entered by someone without approval rights. */
+export function approveSaleDate(id) {
+  return apiClient.post(`/sales/${id}/approve-date`).then((res) => res.data);
+}
+
+/** ...or refuses it: the sale is voided with this reason. */
+export function rejectSaleDate(id, reason) {
+  return apiClient.post(`/sales/${id}/reject-date`, { reason }).then((res) => res.data);
+}
+
+/** Moves a sale (and its payments, loan, stock movements and ledger entries) to another day. date is 'YYYY-MM-DD'. */
+export function changeSaleDate(id, date) {
+  return apiClient.patch(`/sales/${id}/date`, { date }).then((res) => res.data);
+}

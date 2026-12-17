@@ -243,7 +243,7 @@ export default function ProductsTab() {
             fetchRows={fetchExportRows}
           />
           <StockStatusFilter value={stockFilter} counts={summary} onChange={(v) => { setPage(0); setStockFilter(v); }} />
-          {canCreate && canAdjustStock && (
+          {canCreate && canAdjustStock && hasPermission('DATA_IMPORT') && (
             <button onClick={() => setImportOpen(true)} className="btn btn-secondary btn-sm">
               Import Existing Data
             </button>

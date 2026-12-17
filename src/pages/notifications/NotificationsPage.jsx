@@ -40,6 +40,7 @@ const TABS = [
 const TYPE_ICON = {
   SALE_COMPLETED: { icon: 'sales', bubble: 'bg-emerald-50 text-emerald-600' },
   SALE_VOIDED: { icon: 'warning', bubble: 'bg-red-50 text-red-600' },
+  SALE_BACKDATED: { icon: 'calendar', bubble: 'bg-amber-50 text-amber-600' },
   STOCK_CHANGE: { icon: 'inventory', bubble: 'bg-cream-100 text-sage-700' },
 };
 

@@ -40,7 +40,7 @@ const FORMATS = [
  *                   Their chosen values reach fetchRows as `extra` ({ key: value }) and are printed in the header.
  *  - initialExtra   the page's current values for those filters
  */
-export default function ExportButton({
+function ExportButtonInner({
   title, columns, fetchRows, dateField, dateLabel = 'Date', nameFields, nameLabel = 'Name / keyword',
   infoLines = [], scoped = false, productFilter = false, initialSearch = '', initialFrom = '', initialTo = '', initialProduct = null, extraFilters = [], initialExtra = {}, className = '', disabled = false,
 }) {
@@ -226,4 +226,15 @@ export default function ExportButton({
       </Modal>
     </>
   );
+}
+
+/**
+ * Exporting is its own switch (Export files): without it there is no Export button on any page. Every list page uses
+ * this one component, so the switch applies everywhere at once. (The export is built in the browser from the same
+ * lists the page shows, so this controls the button; viewing a page is controlled by that page's own switch.)
+ */
+export default function ExportButton(props) {
+  const { hasPermission } = useAuth();
+  if (!hasPermission('DATA_EXPORT')) return null;
+  return <ExportButtonInner {...props} />;
 }

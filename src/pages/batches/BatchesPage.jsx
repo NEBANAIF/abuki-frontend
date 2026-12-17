@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Icon from '../../components/Icon';
-import { searchBatches } from '../../api/batches.js';
+import { searchBatches, changeBatchReceivedDate } from '../../api/batches.js';
 import { listBranches } from '../../api/branches.js';
 import {
   submitStockChange, listStockChanges, approveStockChange, rejectStockChange,
@@ -82,14 +82,25 @@ export default function BatchesPage() {
   // The cost of each batch is only shown to roles with the cost-price switch on.
   const canEdit = hasPermission('BATCH_CREATE') || hasPermission('STOCK_ADJUST');
   const [editing, setEditing] = useState(null); // the batch row being edited, or null
+  const canEditDate = hasPermission('BATCH_EDIT_DATE');
+  const [dateEditing, setDateEditing] = useState(null); // the batch whose entry date is being changed, or null
   const baseColumns = hasPermission('VIEW_COSTS') ? COLUMNS : COLUMNS.filter((c) => c.key !== 'costPrice');
-  const columns = canEdit
+  const columns = (canEdit || canEditDate)
     ? [...baseColumns, {
       key: 'actions', header: '', className: 'text-right',
       render: (r) => (
-        <button onClick={() => setEditing(r)} className="btn-icon" title="Edit batch" aria-label="Edit batch">
-          <Icon name="edit" size={15} />
-        </button>
+        <div className="flex justify-end gap-1">
+          {canEdit && (
+            <button onClick={() => setEditing(r)} className="btn-icon" title="Edit batch" aria-label="Edit batch">
+              <Icon name="edit" size={15} />
+            </button>
+          )}
+          {canEditDate && (
+            <button onClick={() => setDateEditing(r)} className="btn-icon" title="Change entry date" aria-label="Change entry date">
+              <Icon name="calendar" size={15} />
+            </button>
+          )}
+        </div>
       ),
     }]
     : baseColumns;
@@ -168,6 +179,14 @@ export default function BatchesPage() {
           </>
         )}
       </div>
+
+      {dateEditing && (
+        <BatchDateModal
+          batch={dateEditing}
+          onClose={() => setDateEditing(null)}
+          onSaved={() => { setDateEditing(null); setNotice('Entry date changed.'); load(); }}
+        />
+      )}
 
       <EditBatchModal
         batch={editing}
@@ -592,4 +611,46 @@ function blank() {
     branchId: '', product: null, quantity: '', costPrice: '', receivedDate: toLocalIsoDate(new Date()),
     expiryDate: '', reason: 'ADJUSTMENT', batchId: '', note: '',
   };
+}
+
+/** Change the date a batch - and so the stock still in it - was entered. Stock is sold oldest batch first, so this also moves the batch in that order. */
+function BatchDateModal({ batch, onClose, onSaved }) {
+  const today = toLocalIsoDate(new Date());
+  const [date, setDate] = useState(String(batch.receivedDate).slice(0, 10));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      await changeBatchReceivedDate(batch.id, date);
+      onSaved();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open title={`Entry date of ${batch.batchNumber}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-ink-500">
+          {batch.productName}: {batch.remainingQuantity} of {batch.quantity} still in stock. Stock is sold oldest batch first, so
+          changing this date changes when this batch is sold. Quantities and costs do not change.
+        </p>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-ink-500">Entry date</span>
+          <input type="date" required className="input" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">Cancel</button>
+          <button type="submit" disabled={saving || !date} className="btn btn-primary btn-sm">{saving ? 'Saving...' : 'Save date'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
 }

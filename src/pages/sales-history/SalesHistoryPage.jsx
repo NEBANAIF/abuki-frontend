@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { searchSales, getSale, voidSale } from '../../api/sales.js';
+import { searchSales, getSale, voidSale, approveSaleDate, rejectSaleDate, changeSaleDate } from '../../api/sales.js';
 import { extractErrorMessage } from '../../api/client.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { useBranchScope } from '../../branch/BranchContext.jsx';
@@ -11,7 +11,8 @@ import Badge from '../../components/Badge.jsx';
 import Modal from '../../components/Modal.jsx';
 import CustomerReturnDialog from './CustomerReturnDialog.jsx';
 import ImportSalesDialog from './ImportSalesDialog.jsx';
-import { formatMoney, formatDateTime } from '../../utils/format.js';
+import TodayRevenue from './TodayRevenue.jsx';
+import { formatMoney, formatDateTime, toLocalIsoDate } from '../../utils/format.js';
 import SearchInput from '../../components/SearchInput.jsx';
 import ExportButton from '../../components/ExportButton.jsx';
 import { fetchAllPages } from '../../utils/exporter.js';
@@ -19,6 +20,14 @@ import FilterBar, { FilterField } from '../../components/FilterBar.jsx';
 import ElegantSelect from '../../components/ElegantSelect.jsx';
 import ProductSelect from '../../components/ProductSelect.jsx';
 import { dayStartIso, dayEndIso } from '../../utils/dateRange.js';
+
+// Sales entered with a past date stand out: amber while they wait for an admin's approval, blue once approved.
+const SALE_TONE = (r) => {
+  if (r.status === 'CANCELLED') return null;
+  if (r.dateApproval === 'PENDING') return { bg: '#fef3c7', bar: '#f59e0b' };
+  if (r.dateApproval === 'APPROVED') return { bg: '#e0f2fe', bar: '#0ea5e9' };
+  return null;
+};
 
 const COLUMNS = [
   { key: 'saleNumber', header: 'Sale #', render: (r) => <span className="font-medium text-ink-900">{r.saleNumber}</span> },
@@ -28,7 +37,13 @@ const COLUMNS = [
   { key: 'remainingAmount', header: 'Owed', render: (r) => (r.remainingAmount > 0 ? formatMoney(r.remainingAmount) : '—'), className: 'text-right' },
   { key: 'paymentStatus', header: 'Payment', render: (r) => <Badge status={r.paymentStatus} /> },
   { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
-  { key: 'createdAt', header: 'Date', render: (r) => formatDateTime(r.createdAt) },
+  { key: 'createdAt', header: 'Date', render: (r) => (
+    <span>
+      {formatDateTime(r.createdAt)}
+      {r.dateApproval === 'PENDING' && r.status !== 'CANCELLED' && <span className="ml-2 rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-900">Past date · approve</span>}
+      {r.dateApproval === 'APPROVED' && r.status !== 'CANCELLED' && <span className="ml-2 rounded bg-sky-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-900">Past date</span>}
+    </span>
+  ) },
   { key: 'remark', header: 'Remark', render: (r) => r.remark || '—' },
 ];
 
@@ -64,6 +79,9 @@ export default function SalesHistoryPage() {
   const [returnDialogOpen, setReturnDialogOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [rejectDateOpen, setRejectDateOpen] = useState(false);
+  const [dateEditOpen, setDateEditOpen] = useState(false);
+  const [dateActionError, setDateActionError] = useState('');
 
   const load = () => {
     setStatus('loading');
@@ -91,6 +109,13 @@ export default function SalesHistoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
+  // after approving, rejecting or moving a sale: show it as it is now, and refresh the list behind it
+  const refreshSelected = (updated) => { setSelectedSale(updated); load(); };
+  const approveDate = async () => {
+    setDateActionError('');
+    try { refreshSelected(await approveSaleDate(selectedSale.id)); } catch (err) { setDateActionError(extractErrorMessage(err)); }
+  };
+
   const openSale = (row) => {
     setDetailStatus('loading');
     setSelectedSale(null);
@@ -103,11 +128,13 @@ export default function SalesHistoryPage() {
     <div>
       <h1 className="page-title mb-4">Sales History</h1>
 
+      {hasPermission('DASHBOARD_REVENUE') && <TodayRevenue refreshToken={data} />}
+
       <div className="card card-pad">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <SearchInput value={search} onChange={(v) => { setPage(0); setSearch(v); }} placeholder="Search sale #, customer or product…" />
  <div className="flex flex-wrap items-center gap-2">
-          {hasPermission('POS_ACCESS') && (
+          {hasPermission('POS_ACCESS') && hasPermission('DATA_IMPORT') && (
             <button type="button" onClick={() => setImportOpen(true)} className="btn btn-secondary btn-sm">
               Import sales
             </button>
@@ -154,7 +181,13 @@ export default function SalesHistoryPage() {
         {status === 'error' && <ErrorState message={error} onRetry={load} />}
         {status === 'ready' && (
           <>
-            <DataTable columns={COLUMNS} rows={data.content} onRowClick={openSale} emptyMessage="No sales found." />
+            {data.content.some((r) => r.dateApproval && r.status !== 'CANCELLED') && (
+              <p className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-500">
+                <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm bg-amber-300" /> Past-dated, waiting for approval</span>
+                <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm bg-sky-300" /> Past-dated, approved</span>
+              </p>
+            )}
+            <DataTable columns={COLUMNS} rows={data.content} onRowClick={openSale} rowTone={SALE_TONE} emptyMessage="No sales found." />
             <div className="mt-3">
               <Pagination page={data.page} totalPages={data.totalPages} totalElements={data.totalElements} onPageChange={setPage} />
             </div>
@@ -173,7 +206,22 @@ export default function SalesHistoryPage() {
               <Info label="Status" value={<Badge status={selectedSale.paymentStatus} />} />
               <Info label="Date" value={formatDateTime(selectedSale.createdAt)} />
               {selectedSale.remark && <Info label="Remark" value={selectedSale.remark} />}
+              {selectedSale.dateApproval && <Info label="Entered on" value={formatDateTime(selectedSale.recordedAt)} />}
             </div>
+
+            {selectedSale.dateApproval === 'PENDING' && selectedSale.status === 'COMPLETED' && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                <p className="font-medium">Past-dated sale waiting for approval</p>
+                <p className="text-xs">Dated {formatDateTime(selectedSale.createdAt)}, entered {formatDateTime(selectedSale.recordedAt)} by {selectedSale.createdByName}.</p>
+                {hasPermission('SALE_DATE_APPROVE') && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={approveDate} className="btn btn-primary btn-sm">Approve date</button>
+                    <button type="button" onClick={() => setRejectDateOpen(true)} className="btn btn-danger btn-sm">Reject (void sale)</button>
+                  </div>
+                )}
+                {dateActionError && <p className="mt-2 text-xs text-red-600">{dateActionError}</p>}
+              </div>
+            )}
 
             {selectedSale.status === 'CANCELLED' && (
               <div className="rounded-lg border border-cream-300 bg-cream-50 px-3 py-2 text-sm text-ink-600">
@@ -229,6 +277,11 @@ export default function SalesHistoryPage() {
 
             {selectedSale.status === 'COMPLETED' && (
               <div className="flex flex-wrap justify-end gap-2 border-t border-cream-200 pt-3">
+                {hasPermission('SALE_EDIT_DATE') && (
+                  <button onClick={() => setDateEditOpen(true)} className="btn btn-secondary btn-sm">
+                    Change date
+                  </button>
+                )}
                 {hasPermission('SALES_VOID') && (
                   <button onClick={() => setVoidOpen(true)} className="btn btn-danger btn-sm">
                     Void Sale
@@ -255,6 +308,22 @@ export default function SalesHistoryPage() {
         />
       )}
 
+      {rejectDateOpen && selectedSale && (
+        <RejectDateDialog
+          sale={selectedSale}
+          onClose={() => setRejectDateOpen(false)}
+          onDone={(updated) => { setRejectDateOpen(false); refreshSelected(updated); }}
+        />
+      )}
+
+      {dateEditOpen && selectedSale && (
+        <ChangeSaleDateDialog
+          sale={selectedSale}
+          onClose={() => setDateEditOpen(false)}
+          onDone={(updated) => { setDateEditOpen(false); refreshSelected(updated); }}
+        />
+      )}
+
       {voidOpen && selectedSale && (
         <VoidSaleDialog
           sale={selectedSale}
@@ -263,6 +332,85 @@ export default function SalesHistoryPage() {
         />
       )}
     </div>
+  );
+}
+
+function RejectDateDialog({ sale, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      onDone(await rejectSaleDate(sale.id, reason.trim()));
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open title={`Reject past date of ${sale.saleNumber}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-ink-500">
+          Rejecting voids this sale: its stock goes back and its money is reversed. The sale stays in the list marked Cancelled,
+          with your reason.
+        </p>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-ink-500">Reason</span>
+          <textarea required className="input min-h-[80px]" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">Cancel</button>
+          <button type="submit" disabled={saving || !reason.trim()} className="btn btn-danger btn-sm">{saving ? 'Rejecting...' : 'Reject and void'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ChangeSaleDateDialog({ sale, onClose, onDone }) {
+  const today = toLocalIsoDate(new Date());
+  const [date, setDate] = useState(toLocalIsoDate(new Date(sale.createdAt)));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      onDone(await changeSaleDate(sale.id, date));
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open title={`Change date of ${sale.saleNumber}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-ink-500">
+          The sale, its payments, its loan, its stock movements and its ledger entries all move to the new day, so reports and
+          history agree. The day it was really entered stays on record.
+        </p>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-ink-500">Sale date</span>
+          <input type="date" required className="input" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">Cancel</button>
+          <button type="submit" disabled={saving || !date} className="btn btn-primary btn-sm">{saving ? 'Saving...' : 'Save date'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

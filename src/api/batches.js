@@ -15,3 +15,8 @@ export function searchBatches({ scope = 'ALL', branchId, productId, from, to, pa
 export function listAvailableBatches({ productId, branchId }) {
   return apiClient.get('/batches/available', { params: { productId, branchId } }).then((res) => res.data);
 }
+
+/** Changes the date a batch (and the stock in it) was entered. date is 'YYYY-MM-DD'. */
+export function changeBatchReceivedDate(id, date) {
+  return apiClient.patch(`/batches/${id}/received-date`, { date }).then((res) => res.data);
+}

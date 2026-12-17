@@ -16,6 +16,7 @@ import ElegantSelect from '../../components/ElegantSelect.jsx';
 import BankSelect from '../../components/BankSelect.jsx';
 import SearchInput from '../../components/SearchInput.jsx';
 import { formatMoney, formatDate } from '../../utils/format.js';
+import { useBranchScope } from '../../branch/BranchContext.jsx';
 
 // "Still owing" (the default) hides fully paid debts; nothing is deleted - pick "All" or "Paid" to see them.
 const OUTSTANDING = 'OUTSTANDING';
@@ -75,6 +76,7 @@ const COLUMNS = [
 /** The business's OWN credits and loans - money it owes to banks, suppliers and people. Customer loans live on the Loans page. */
 export default function DebtsPage() {
   const { hasPermission, user } = useAuth();
+  const { scopeParams } = useBranchScope();   // a branch user only ever gets their own branch's credits; the admin's branch picker narrows theirs
   const canManage = hasPermission('DEBT_MANAGE');
 
   const [page, setPage] = useState(0);
@@ -93,8 +95,8 @@ export default function DebtsPage() {
   const load = () => {
     setStatus('loading');
     Promise.all([
-      searchDebts({ ...statusParams(statusFilter), type: typeFilter || undefined, search: search || undefined, page }),
-      getDebtSummary(),
+      searchDebts({ ...scopeParams, ...statusParams(statusFilter), type: typeFilter || undefined, search: search || undefined, page }),
+      getDebtSummary(scopeParams),
     ])
       .then(([list, sum]) => { setData(list); setSummary(sum); setStatus('ready'); })
       .catch((err) => { setError(extractErrorMessage(err)); setStatus('error'); });
@@ -104,7 +106,7 @@ export default function DebtsPage() {
     const t = setTimeout(load, search ? 300 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, statusFilter, typeFilter, search]);
+  }, [page, statusFilter, typeFilter, search, scopeParams.scope, scopeParams.branchId]);
 
   const openDebt = (row) => {
     getDebt(row.id).then(setSelected).catch((err) => setError(extractErrorMessage(err)));
@@ -344,7 +346,7 @@ function DebtFormModal({ debt, onClose, onSaved }) {
         {!user?.branchId && !debt?.purchaseOrderNumber && (
           <Field label="Branch (the credit belongs to - paying it defaults to this branch)">
             <select className="input" value={formBranchId} onChange={(e) => setFormBranchId(e.target.value)}>
-              <option value="">No specific branch</option>
+              <option value="">Whole business (no branch - only the Super Admin sees it)</option>
               {formBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
@@ -477,6 +479,8 @@ function ExchangeForm({ debt, type, user, onClose, onDone }) {
   const [branches, setBranches] = useState([]);
   const [branchId, setBranchId] = useState(debt.branchId || user?.branchId || '');
   const [date, setDate] = useState(today());
+  // Goods worth more than is owed: did the other side pay the difference back in money now? If not, it becomes a loan they owe.
+  const [paidBack, setPaidBack] = useState(false);
   const [lines, setLines] = useState(() => (same
     ? (debt.items || []).filter((i) => i.quantity - i.exchangedQuantity > 0).map((i) => ({ key: i.id, item: i, qty: '' }))
     : [{ key: 'l0', product: null, search: '', suggestions: [], qty: '1', unitValue: '', available: null }]));
@@ -515,7 +519,8 @@ function ExchangeForm({ debt, type, user, onClose, onDone }) {
   const goods = round2(lines.reduce((sum, l) => sum + valueOf(l), 0));
   const owed = Number(debt.remainingAmount);
   const applied = Math.min(goods, owed);
-  const receive = round2(Math.max(goods - owed, 0));         // worth more than is owed: the supplier pays the rest back
+  const receive = round2(Math.max(goods - owed, 0));         // worth more than is owed: the difference
+  const receiveCash = paidBack ? receive : 0;                // ...of which money actually came in now
   const afterGoods = round2(owed - applied);                 // still owed once the goods are credited
   const cashNow = Math.min(Number(cash) || 0, afterGoods);
   const stillOwed = round2(afterGoods - cashNow);
@@ -540,8 +545,9 @@ function ExchangeForm({ debt, type, user, onClose, onDone }) {
           : { productId: l.product.id, quantity: Number(l.qty), unitValue: Number(l.unitValue) })),
         cashPaid: cashNow > 0 ? cashNow : undefined,
         // money moves in this step when cash is paid, or when the supplier pays the difference back
-        method: cashNow > 0 || receive > 0 ? method : undefined,
-        bankId: (cashNow > 0 || receive > 0) && method === 'BANK' ? bankId : undefined,
+        method: cashNow > 0 || receiveCash > 0 ? method : undefined,
+        bankId: (cashNow > 0 || receiveCash > 0) && method === 'BANK' ? bankId : undefined,
+        excessPaidInCash: receive > 0 ? paidBack : undefined,
         note: note.trim() || undefined,
       });
       onDone(updated);
@@ -610,23 +616,31 @@ function ExchangeForm({ debt, type, user, onClose, onDone }) {
       <div className="space-y-1 rounded-xl bg-cream-100/70 px-3 py-2 text-sm text-ink-600">
         <div className="flex justify-between"><span>Value of products given</span><span className="font-semibold text-ink-900 tabular">{formatMoney(goods)}</span></div>
         <div className="flex justify-between"><span>Credited to this credit</span><span className="font-semibold text-ink-900 tabular">{formatMoney(applied)}</span></div>
-        {receive > 0 && <div className="flex justify-between text-sage-700"><span>{debt.debtType === 'CUSTOMER_REFUND' ? 'Customer pays the difference' : 'Supplier pays you back'}</span><span className="font-semibold tabular">{formatMoney(receive)}</span></div>}
+        {receive > 0 && paidBack && <div className="flex justify-between text-sage-700"><span>{debt.debtType === 'CUSTOMER_REFUND' ? 'Customer pays the difference' : 'Supplier pays you back'}</span><span className="font-semibold tabular">{formatMoney(receive)}</span></div>}
+        {receive > 0 && !paidBack && <div className="flex justify-between text-amber-700"><span>Still owes you (added to Loans)</span><span className="font-semibold tabular">{formatMoney(receive)}</span></div>}
         {afterGoods > 0 && <div className="flex justify-between"><span>Still to pay after the products</span><span className="font-semibold text-amber-700 tabular">{formatMoney(afterGoods)}</span></div>}
       </div>
 
-      {(afterGoods > 0 || receive > 0) && (
+      {receive > 0 && (
+        <label className="flex items-start gap-2 text-sm text-ink-600">
+          <input type="checkbox" className="mt-0.5" checked={paidBack} onChange={(e) => setPaidBack(e.target.checked)} />
+          <span>They paid the {formatMoney(receive)} difference back in money now. Leave this unticked if they have not: it is then added to the Loans page as money they owe you.</span>
+        </label>
+      )}
+
+      {(afterGoods > 0 || receiveCash > 0) && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {afterGoods > 0 && (
             <Field label="Also pay money now (optional)">
               <input type="number" min="0" max={afterGoods} step="0.01" className="input" value={cash} placeholder={`up to ${formatMoney(afterGoods)}`} onChange={(e) => setCash(e.target.value)} />
             </Field>
           )}
-          <Field label={cashNow > 0 ? 'Paid by' : receive > 0 ? 'Money back received by' : 'Paid by'}>
+          <Field label={cashNow > 0 ? 'Paid by' : receiveCash > 0 ? 'Money back received by' : 'Paid by'}>
             <select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
               {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m.charAt(0) + m.slice(1).toLowerCase()}</option>)}
             </select>
           </Field>
-          {method === 'BANK' && (cashNow > 0 || receive > 0) && <Field label="Bank"><BankSelect required value={bankId} onChange={setBankId} /></Field>}
+          {method === 'BANK' && (cashNow > 0 || receiveCash > 0) && <Field label="Bank"><BankSelect required value={bankId} onChange={setBankId} /></Field>}
         </div>
       )}
       <p className="text-xs text-ink-400">Money paid or received here is also registered on the Payments page.</p>

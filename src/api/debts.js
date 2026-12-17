@@ -1,14 +1,14 @@
 import apiClient from './client.js';
 
 /** The business's own credits and loans (money it owes). Separate from customer loans (api/loans.js). */
-export function searchDebts({ type, status, outstandingOnly, overdueOnly, search, page = 0, size = 20 } = {}) {
+export function searchDebts({ scope = 'ALL', branchId, type, status, outstandingOnly, overdueOnly, search, page = 0, size = 20 } = {}) {
   return apiClient
-    .get('/debts', { params: { type, status, outstandingOnly, overdueOnly, search, page, size } })
+    .get('/debts', { params: { scope, branchId, type, status, outstandingOnly, overdueOnly, search, page, size } })
     .then((res) => res.data);
 }
 
-export function getDebtSummary() {
-  return apiClient.get('/debts/summary').then((res) => res.data);
+export function getDebtSummary({ scope = 'ALL', branchId } = {}) {
+  return apiClient.get('/debts/summary', { params: { scope, branchId } }).then((res) => res.data);
 }
 
 export function getDebt(id) {

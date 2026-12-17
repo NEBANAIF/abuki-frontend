@@ -36,9 +36,9 @@ const PAYMENT_METHODS = ['CASH', 'BANK'];
 
 const COLUMNS = [
   { key: 'customerName', header: 'Customer', render: (r) => (
-    <span className="font-medium text-ink-900">{r.customerName}{r.kind === 'STORE_CREDIT' && <span className="ml-2 text-xs font-normal text-ink-400">given on credit</span>}</span>
+    <span className="font-medium text-ink-900">{r.customerName}{r.kind === 'STORE_CREDIT' && <span className="ml-2 text-xs font-normal text-ink-400">given on credit</span>}{r.kind === 'DEBT_EXCESS' && <span className="ml-2 text-xs font-normal text-ink-400">from a settled credit</span>}</span>
   ) },
-  { key: 'saleNumber', header: 'Sale #' },
+  { key: 'saleNumber', header: 'Sale #', render: (r) => r.saleNumber || '—' },
   { key: 'branchName', header: 'Branch' },
   { key: 'originalAmount', header: 'Original', render: (r) => formatMoney(r.originalAmount), className: 'text-right' },
   { key: 'remainingAmount', header: 'Owed', render: (r) => formatMoney(r.remainingAmount), className: 'text-right' },
@@ -48,7 +48,7 @@ const COLUMNS = [
 
 const EXPORT_COLUMNS = [
   { header: 'Customer', value: (r) => r.customerName },
-  { header: 'Sale #', value: (r) => r.saleNumber },
+  { header: 'Sale #', value: (r) => r.saleNumber || '' },
   { header: 'Branch', value: (r) => r.branchName },
   { header: 'Due date', value: (r) => r.dueDate, type: 'date' },
   { header: 'Status', value: (r) => r.status },
@@ -147,7 +147,7 @@ export default function LoansPage() {
         )}
       </div>
 
-      <Modal open={!!selected || detailStatus === 'loading'} title={selected ? `${selected.customerName} - ${selected.saleNumber}` : 'Loading...'} onClose={() => setSelected(null)}>
+      <Modal open={!!selected || detailStatus === 'loading'} title={selected ? (selected.saleNumber ? `${selected.customerName} - ${selected.saleNumber}` : selected.customerName) : 'Loading...'} onClose={() => setSelected(null)}>
         {detailStatus === 'loading' && <LoadingState />}
         {selected && (
           <div className="space-y-4 text-sm">
@@ -158,6 +158,7 @@ export default function LoansPage() {
             <Row label="Due Date" value={formatDate(selected.dueDate)} />
             <Row label="Status" value={<Badge status={selected.status}>{closedLabel(selected.status)}</Badge>} />
             {selected.kind === 'STORE_CREDIT' && <Row label="Given on credit to" value={selected.customerName} />}
+            {selected.kind === 'DEBT_EXCESS' && <Row label="Came from" value={selected.note || 'A settled credit'} />}
 
             {(selected.items || []).length > 0 && (
               <div className="border-t border-cream-200 pt-3">
@@ -243,7 +244,7 @@ function LoanSettlementModal({ loan, onClose, onDone }) {
       <div className="space-y-3">
         <p className="text-sm text-ink-500">{loan.customerName} · still owed: <strong>{formatMoney(loan.remainingAmount)}</strong></p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {SETTLE_MODES.map((m) => {
+          {SETTLE_MODES.filter((m) => loan.saleId || m.key === 'MONEY').map((m) => {   // a loan with no sale can only be paid in money
             const disabled = m.key === 'RETURN' && !canReturn;
             return (
               <button key={m.key} type="button" disabled={disabled} onClick={() => setMode(m.key)}

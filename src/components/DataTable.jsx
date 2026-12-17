@@ -10,7 +10,11 @@ import Icon from './Icon.jsx';
  * - Mobile: each row becomes a cream card
  * - Action buttons in table use icon-only btn-icon / btn-icon-danger (no text)
  */
-export default function DataTable({ columns, rows, keyField = 'id', onRowClick, emptyMessage = 'No results.' }) {
+/**
+ * rowTone (optional): row => { bg, bar } | null. A row with a tone gets that background and a coloured bar on its left
+ * edge (table and mobile card alike), so special rows - such as past-dated sales - stand out.
+ */
+export default function DataTable({ columns, rows, keyField = 'id', onRowClick, emptyMessage = 'No results.', rowTone }) {
   if (!rows || rows.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
@@ -60,11 +64,12 @@ export default function DataTable({ columns, rows, keyField = 'id', onRowClick, 
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className="group transition-colors"
                 style={{
-                  background: ri % 2 === 0 ? 'var(--row-a)' : 'var(--row-b)',
+                  background: rowTone?.(row)?.bg || (ri % 2 === 0 ? 'var(--row-a)' : 'var(--row-b)'),
+                  boxShadow: rowTone?.(row) ? `inset 4px 0 0 ${rowTone(row).bar}` : undefined,
                   cursor: onRowClick ? 'pointer' : undefined,
                 }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'var(--row-hover)'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = ri % 2 === 0 ? 'var(--row-a)' : 'var(--row-b)'; }}
+                onMouseEnter={e => { e.currentTarget.style.background = rowTone?.(row)?.bg || 'var(--row-hover)'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = rowTone?.(row)?.bg || (ri % 2 === 0 ? 'var(--row-a)' : 'var(--row-b)'); }}
               >
                 {columns.map((col) => (
                   <td
@@ -92,8 +97,9 @@ export default function DataTable({ columns, rows, keyField = 'id', onRowClick, 
               onKeyDown={onRowClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRowClick(row); } } : undefined}
               className="rounded-xl border p-3 transition"
               style={{
-                background: 'var(--card-bg)',
+                background: rowTone?.(row)?.bg || 'var(--card-bg)',
                 borderColor: 'var(--card-border)',
+                boxShadow: rowTone?.(row) ? `inset 4px 0 0 ${rowTone(row).bar}` : undefined,
                 cursor: onRowClick ? 'pointer' : undefined,
               }}
             >
